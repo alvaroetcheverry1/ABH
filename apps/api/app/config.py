@@ -10,6 +10,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql://abe:abe_local_dev@localhost:5432/abe"
     monthly_cap_eur: float = 30.0
+    abe_api_token: str = ""
 
     @property
     def sqlalchemy_url(self) -> str:
