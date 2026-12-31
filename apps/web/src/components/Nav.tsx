@@ -1,0 +1,65 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { post, useApi } from "@/lib/api";
+
+type Overview = { paused: boolean; pending_approvals: number };
+
+const LINKS = [
+  ["/", "Overview"],
+  ["/tasks", "Tasks"],
+  ["/approvals", "Approvals"],
+  ["/costs", "Costs"],
+  ["/memory", "Memory"],
+  ["/audit", "Audit"],
+] as const;
+
+export default function Nav() {
+  const path = usePathname();
+  const { data, reload } = useApi<Overview>("overview", 3000);
+  const toggle = async () => {
+    await post(data?.paused ? "control/resume" : "control/pause");
+    reload();
+  };
+  return (
+    <header className="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-950/90 backdrop-blur">
+      <div className="mx-auto flex max-w-7xl items-center gap-6 px-6 py-3">
+        <span className="font-mono text-sm tracking-widest text-emerald-400">● ABE</span>
+        <nav className="flex gap-1 text-sm">
+          {LINKS.map(([href, label]) => {
+            const active = href === "/" ? path === "/" : path.startsWith(href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                className={`rounded px-3 py-1.5 ${active ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"}`}
+              >
+                {label}
+                {label === "Approvals" && data && data.pending_approvals > 0 && (
+                  <span className="ml-2 rounded-full bg-amber-500 px-1.5 text-xs text-black">
+                    {data.pending_approvals}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+        <button
+          onClick={toggle}
+          className={`ml-auto rounded border px-3 py-1.5 font-mono text-xs ${
+            data?.paused
+              ? "border-emerald-600 text-emerald-400 hover:bg-emerald-950"
+              : "border-red-700 text-red-400 hover:bg-red-950"
+          }`}
+        >
+          {data?.paused ? "REANUDAR TODO" : "PAUSAR TODO"}
+        </button>
+      </div>
+      {data?.paused && (
+        <div className="bg-red-950 py-1 text-center font-mono text-xs text-red-300">
+          SISTEMA EN PAUSA: ningún agente ejecuta tareas
+        </div>
+      )}
+    </header>
+  );
+}
