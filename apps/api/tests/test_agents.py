@@ -101,3 +101,19 @@ def test_parse_action_tolerates_wrapping_text():
 def test_ssrf_protection(url):
     with pytest.raises(ToolError):
         check_public_url(url)
+
+
+def test_developer_runs_code_in_sandbox(conn, manifests):
+    from app import sandbox
+
+    try:
+        sandbox._docker()
+    except sandbox.SandboxUnavailable:
+        pytest.skip("sin docker")
+    task_for(conn, "developer.basic")
+    r = ScriptedRouter([
+        j(action="tool", tool="sandbox.run", args={"code": "print(6*7)"}),
+        j(action="final", output={"summary": "ok"}),
+    ])
+    assert execute_next(conn, r, manifests["developer.basic"]) == "done"
+    assert '\\"stdout\\": \\"42' in r.seen[1][-1]["content"] or "42" in r.seen[1][-1]["content"]

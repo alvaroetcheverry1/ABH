@@ -88,6 +88,17 @@ def tasks_create(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, 
     return {"task_id": tid, "created": created}
 
 
+def sandbox_run(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from .. import sandbox
+
+    try:
+        r = sandbox.run_python(str(args.get("code", "")), timeout_s=30)
+    except sandbox.SandboxUnavailable as exc:
+        raise ToolError(f"Sandbox no disponible: {exc}") from exc
+    return {"exit_code": r.exit_code, "stdout": r.stdout, "stderr": r.stderr,
+            "timed_out": r.timed_out}
+
+
 BUILTIN: dict[str, Tool] = {
     t.id: t
     for t in [
@@ -97,6 +108,9 @@ BUILTIN: dict[str, Tool] = {
              "Guarda un hecho. args: {content, confidence, source}", memory_write),
         Tool("report.write", "escritura_local",
              "Guarda un informe. args: {title, body}", report_write),
+        Tool("sandbox.run", "escritura_local",
+             "Ejecuta Python en un sandbox sin red. args: {code}", sandbox_run,
+             untrusted_output=True),
         Tool("tasks.create", "escritura_local",
              "Crea una subtarea. args: {type, input, agent_id}", tasks_create),
     ]
