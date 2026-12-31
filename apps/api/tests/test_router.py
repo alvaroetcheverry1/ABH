@@ -1,0 +1,92 @@
+from types import SimpleNamespace
+
+import pytest
+
+from app.llm.router import BudgetExceeded, ModelRouter, NoModelAvailable
+
+CONFIG = {
+    "usd_to_eur": 1.0,
+    "tiers": {
+        "free": [{"model": "free/m", "free": True}],
+        "paid": [{"model": "paid/m", "free": False}],
+        "needskey": [{"model": "k/m", "free": True, "requires_env": "NOPE_KEY"}],
+    },
+}
+
+
+def fake_resp(text="hola"):
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content=text))],
+        usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5),
+    )
+
+
+def router(cap=1.0, fail=(), cost=0.4):
+    calls = []
+
+    def completion(model, **_):
+        calls.append(model)
+        if model in fail:
+            raise RuntimeError("down")
+        return fake_resp()
+
+    r = ModelRouter(CONFIG, completion, lambda _r: cost, cap, env={})
+    return r, calls
+
+
+MSG = [{"role": "user", "content": "hi"}]
+
+
+def test_free_model_costs_nothing_and_is_logged(conn):
+    r, _ = router()
+    res = r.complete(conn, MSG, ["free"])
+    assert res.cost_eur == 0 and res.text == "hola"
+    assert conn.execute("SELECT count(*) AS n FROM llm_calls").fetchone()["n"] >= 1
+
+
+def test_paid_stops_at_monthly_cap(conn):
+    r, _ = router(cap=0.5, cost=0.4)
+    before = r.month_spend(conn)
+    r.monthly_cap_eur = before + 0.5
+    r.complete(conn, MSG, ["paid"])  # 0.4 < cap
+    r.complete(conn, MSG, ["paid"])  # 0.8 > cap tras esta llamada
+    with pytest.raises(BudgetExceeded):
+        r.complete(conn, MSG, ["paid"])
+
+
+def test_cap_falls_back_to_free_model(conn):
+    r, calls = router(cap=0.0)
+    res = r.complete(conn, MSG, ["paid", "free"])
+    assert res.model == "free/m" and "paid/m" not in calls
+
+
+def test_provider_failure_falls_back(conn):
+    r, calls = router(fail={"free/m"})
+    res = r.complete(conn, MSG, ["free", "paid"])
+    assert res.model == "paid/m" and calls == ["free/m", "paid/m"]
+
+
+def test_models_without_key_are_skipped(conn):
+    r, _ = router()
+    with pytest.raises(NoModelAvailable):
+        r.complete(conn, MSG, ["needskey"])
+
+
+def test_agent_daily_cap(conn):
+    conn.execute("INSERT INTO agents (id, department) VALUES ('t.agent','test')")
+    conn.execute(
+        "INSERT INTO budgets (scope, scope_id, period, cap_eur) VALUES ('agent','t.agent','day',0.3)"
+    )
+    r, _ = router(cap=1000, cost=0.4)
+    r.complete(conn, MSG, ["paid"], agent_id="t.agent")
+    with pytest.raises(BudgetExceeded):
+        r.complete(conn, MSG, ["paid"], agent_id="t.agent")
+
+
+def test_paid_cost_goes_to_ledger(conn):
+    r, _ = router(cap=1000, cost=0.4)
+    r.complete(conn, MSG, ["paid"])
+    row = conn.execute(
+        "SELECT amount_eur FROM ledger_entries WHERE kind='cost_llm' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert float(row["amount_eur"]) == pytest.approx(-0.4)

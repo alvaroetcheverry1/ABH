@@ -1,0 +1,187 @@
+"""Router multiproveedor con tope duro de gasto.
+
+- Prueba los niveles pedidos en orden y los modelos de cada nivel en orden.
+- Omite modelos sin clave configurada.
+- Los modelos de pago se bloquean al alcanzar el tope mensual global o el diario del agente.
+- Registra cada llamada en llm_calls y los costes en ledger_entries.
+"""
+
+import os
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import yaml
+
+from ..config import settings
+from ..events import emit
+
+CONFIG_PATH = Path(__file__).with_name("models.yaml")
+
+
+class BudgetExceeded(Exception):
+    pass
+
+
+class NoModelAvailable(Exception):
+    pass
+
+
+@dataclass
+class LLMResult:
+    text: str
+    model: str
+    cost_eur: float
+    tokens_in: int
+    tokens_out: int
+    latency_ms: int
+
+
+def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
+    return yaml.safe_load(path.read_text())
+
+
+def _litellm_completion(**kwargs: Any) -> Any:
+    import litellm
+
+    return litellm.completion(**kwargs)
+
+
+def _litellm_cost(response: Any) -> float:
+    try:
+        import litellm
+
+        return float(litellm.completion_cost(completion_response=response))
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+class ModelRouter:
+    def __init__(
+        self,
+        config: dict[str, Any] | None = None,
+        completion_fn: Callable[..., Any] | None = None,
+        cost_fn: Callable[[Any], float] | None = None,
+        monthly_cap_eur: float | None = None,
+        env: dict[str, str] | None = None,
+    ) -> None:
+        self.config = config or load_config()
+        self._completion = completion_fn or _litellm_completion
+        self._cost = cost_fn or _litellm_cost
+        self.monthly_cap_eur = (
+            settings.monthly_cap_eur if monthly_cap_eur is None else monthly_cap_eur
+        )
+        self.env = dict(os.environ) if env is None else env
+
+    # --- presupuesto -------------------------------------------------------
+    def month_spend(self, conn: psycopg.Connection) -> float:
+        row = conn.execute(
+            "SELECT COALESCE(SUM(cost_eur),0) AS s FROM llm_calls "
+            "WHERE ts >= date_trunc('month', now())"
+        ).fetchone()
+        return float(row["s"])
+
+    def agent_day_cap(self, conn: psycopg.Connection, agent_id: str) -> float | None:
+        row = conn.execute(
+            "SELECT cap_eur FROM budgets WHERE scope='agent' AND scope_id=%s AND period='day'",
+            (agent_id,),
+        ).fetchone()
+        return float(row["cap_eur"]) if row else None
+
+    def agent_day_spend(self, conn: psycopg.Connection, agent_id: str) -> float:
+        row = conn.execute(
+            "SELECT COALESCE(SUM(cost_eur),0) AS s FROM llm_calls "
+            "WHERE agent_id=%s AND ts >= date_trunc('day', now())",
+            (agent_id,),
+        ).fetchone()
+        return float(row["s"])
+
+    def _paid_blocked(self, conn: psycopg.Connection, agent_id: str | None) -> str | None:
+        if self.month_spend(conn) >= self.monthly_cap_eur:
+            return "tope mensual global alcanzado"
+        if agent_id:
+            cap = self.agent_day_cap(conn, agent_id)
+            if cap is not None and self.agent_day_spend(conn, agent_id) >= cap:
+                return f"tope diario del agente {agent_id} alcanzado"
+        return None
+
+    # --- llamada -----------------------------------------------------------
+    def candidates(self, tiers: Sequence[str]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for tier in tiers:
+            for m in self.config["tiers"].get(tier, []):
+                req = m.get("requires_env")
+                if req and not self.env.get(req):
+                    continue
+                out.append(m)
+        return out
+
+    def complete(
+        self,
+        conn: psycopg.Connection,
+        messages: list[dict[str, str]],
+        tiers: Sequence[str],
+        *,
+        agent_id: str | None = None,
+        task_id: str | None = None,
+        max_tokens: int = 1024,
+    ) -> LLMResult:
+        candidates = self.candidates(tiers)
+        if not candidates:
+            raise NoModelAvailable(f"Sin modelos configurados para los niveles {list(tiers)}")
+        blocked: str | None = None
+        last_error: Exception | None = None
+        for m in candidates:
+            if not m.get("free", False):
+                reason = self._paid_blocked(conn, agent_id)
+                if reason:
+                    blocked = reason
+                    continue
+            start = time.monotonic()
+            try:
+                resp = self._completion(
+                    model=m["model"], messages=messages, max_tokens=max_tokens
+                )
+            except Exception as exc:  # noqa: BLE001 proveedor caído o límite: probar el siguiente
+                last_error = exc
+                emit(conn, "llm.error", agent_id or "system", task_id=task_id,
+                     model=m["model"], error=type(exc).__name__)
+                continue
+            latency = int((time.monotonic() - start) * 1000)
+            usage = getattr(resp, "usage", None)
+            t_in = int(getattr(usage, "prompt_tokens", 0) or 0)
+            t_out = int(getattr(usage, "completion_tokens", 0) or 0)
+            cost = 0.0 if m.get("free", False) else self._cost(resp) * self.config["usd_to_eur"]
+            text = resp.choices[0].message.content or ""
+            self._record(conn, m["model"], agent_id, task_id, t_in, t_out, cost, latency)
+            return LLMResult(text, m["model"], cost, t_in, t_out, latency)
+        if blocked:
+            raise BudgetExceeded(blocked)
+        raise NoModelAvailable(f"Todos los modelos fallaron: {last_error!r}")
+
+    def _record(
+        self,
+        conn: psycopg.Connection,
+        model: str,
+        agent_id: str | None,
+        task_id: str | None,
+        t_in: int,
+        t_out: int,
+        cost: float,
+        latency: int,
+    ) -> None:
+        provider = model.split("/", 1)[0]
+        conn.execute(
+            "INSERT INTO llm_calls (task_id, agent_id, provider, model, tokens_in, tokens_out,"
+            " cost_eur, latency_ms) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+            (task_id, agent_id, provider, model, t_in, t_out, cost, latency),
+        )
+        if cost > 0:
+            conn.execute(
+                "INSERT INTO ledger_entries (agent_id, kind, amount_eur, source, verified) "
+                "VALUES (%s,'cost_llm',%s,%s,true)",
+                (agent_id, -cost, f"llm:{model}"),
+            )

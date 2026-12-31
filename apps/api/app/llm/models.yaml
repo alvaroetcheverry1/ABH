@@ -1,0 +1,15 @@
+# Catálogo de modelos por nivel. Editable sin tocar código.
+# free: no cuenta contra el tope de gasto. requires_env: se omite si falta la variable.
+# Los identificadores siguen el formato de LiteLLM; verifica nombres vigentes al añadir claves.
+usd_to_eur: 0.92
+tiers:
+  local:
+    - {model: "ollama/qwen2.5:3b", free: true}
+  free:
+    - {model: "gemini/gemini-2.0-flash", free: true, requires_env: GEMINI_API_KEY}
+    - {model: "groq/llama-3.3-70b-versatile", free: true, requires_env: GROQ_API_KEY}
+  cheap:
+    - {model: "openrouter/google/gemini-2.0-flash-001", free: false, requires_env: OPENROUTER_API_KEY}
+  high:
+    - {model: "anthropic/claude-sonnet-4-5", free: false, requires_env: ANTHROPIC_API_KEY}
+    - {model: "openai/gpt-4.1", free: false, requires_env: OPENAI_API_KEY}

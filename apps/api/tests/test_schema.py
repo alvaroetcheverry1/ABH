@@ -1,23 +1,10 @@
 import psycopg
 import pytest
 
-from app.config import settings
-
-
-@pytest.fixture()
-def conn():
-    try:
-        c = psycopg.connect(settings.database_url, autocommit=False)
-    except psycopg.OperationalError:
-        pytest.skip("Postgres no disponible")
-    yield c
-    c.rollback()
-    c.close()
-
 
 def _goal(cur) -> str:
     cur.execute("INSERT INTO goals (origin, statement) VALUES ('user','t') RETURNING id")
-    return cur.fetchone()[0]
+    return cur.fetchone()["id"]
 
 
 def test_task_idempotency_key_is_unique(conn):
