@@ -6,7 +6,6 @@ Protocolo: el modelo responde SIEMPRE con un objeto JSON:
 """
 
 import json
-import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,12 +39,20 @@ class RunResult:
 
 def parse_action(text: str) -> dict[str, Any]:
     text = text.strip()
-    m = re.search(r"\{.*\}", text, re.DOTALL)
-    if not m:
+    start = text.find("{")
+    if start < 0:
         raise ValueError("La respuesta no contiene JSON")
-    obj = json.loads(m.group(0))
-    if obj.get("action") not in ("tool", "final"):
-        raise ValueError("Falta 'action' válido")
+    obj, _ = json.JSONDecoder().raw_decode(text[start:])  # solo el primer objeto
+    if not isinstance(obj, dict):
+        raise ValueError("Se esperaba un objeto JSON")  # noqa: TRY004
+    act = obj.get("action")
+    if act in BUILTIN:  # variante común: {"action": "<id herramienta>", "args": {...}}
+        obj = {"action": "tool", "tool": act, "args": obj.get("args") or {}}
+    elif act not in ("tool", "final"):
+        raise ValueError(
+            "'action' debe ser \"tool\" o \"final\". Ejemplo: "
+            '{"action":"tool","tool":"tasks.create","args":{"type":"research.web",'
+            '"input":{"question":"..."},"agent_id":"research.generic"}}')
     return obj
 
 
@@ -71,6 +78,8 @@ def run_task(
     ]
     max_steps = manifest.get("limites", {}).get("max_pasos", 10)
     seen: dict[str, int] = {}
+    used: set[str] = set()  # herramientas ejecutadas con éxito en esta tarea
+    must_use = manifest.get("acciones_requeridas", {}).get(task["type"], [])
     ctx = {"agent_id": agent_id, "task_id": task_id, "goal_id": goal_id}
 
     for _ in range(max_steps):
@@ -92,6 +101,12 @@ def run_task(
             if missing:
                 messages.append({"role": "user",
                                  "content": f"Faltan campos obligatorios: {missing}"})
+                continue
+            pending = [t for t in must_use if t not in used]
+            if pending:
+                messages.append({"role": "user", "content": (
+                    f"No puedes terminar: no has ejecutado {pending}. Afirmar que algo está "
+                    "hecho no cuenta, hay que llamar a la herramienta.")})
                 continue
             return RunResult("done", output=out)
 
@@ -117,6 +132,7 @@ def run_task(
         except (ToolError, KeyError, ValueError) as exc:
             messages.append({"role": "user", "content": f"Error de herramienta: {exc}"})
             continue
+        used.add(tool_id)
         emit(conn, "tool.called", agent_id, goal_id=goal_id, task_id=task_id, tool=tool_id)
         content = wrap_untrusted(tool_id, result) if tool.untrusted_output else json.dumps(
             result, default=str)

@@ -117,3 +117,43 @@ def test_developer_runs_code_in_sandbox(conn, manifests):
     ])
     assert execute_next(conn, r, manifests["developer.basic"]) == "done"
     assert '\\"stdout\\": \\"42' in r.seen[1][-1]["content"] or "42" in r.seen[1][-1]["content"]
+
+
+def test_ceo_cannot_finish_plan_without_creating_tasks(conn, manifests):
+    g = o.create_goal(conn, "user", "x")
+    o.create_task(conn, g, "ceo.plan", {"message": "m"}, agent_id="ceo")
+    r = ScriptedRouter([
+        j(action="final", output={"summary": "ya delegué"}),  # afirma sin actuar
+        j(action="tool", tool="tasks.create",
+          args={"type": "research.web", "input": {"question": "q"}, "agent_id": "research.generic"}),
+        j(action="final", output={"summary": "delegado"}),
+    ])
+    assert execute_next(conn, r, manifests["ceo"]) == "done"
+    assert "No puedes terminar" in r.seen[1][-1]["content"]
+    n = conn.execute("SELECT count(*) AS n FROM tasks WHERE goal_id=%s AND type='research.web'",
+                     (g,)).fetchone()["n"]
+    assert n == 1
+
+
+def test_parse_action_accepts_tool_id_as_action():
+    a = parse_action('{"action":"tasks.create","args":{"type":"x"}}')
+    assert a == {"action": "tool", "tool": "tasks.create", "args": {"type": "x"}}
+
+
+def test_parse_action_reads_only_first_json_object():
+    a = parse_action('{"action":"final","output":{}}\n{"action":"final","output":{"x":1}}')
+    assert a["output"] == {}
+
+
+def test_tasks_create_rejects_wrong_agent_for_type(conn, manifests):
+    g = o.create_goal(conn, "user", "x")
+    o.create_task(conn, g, "ceo.plan", {"message": "m"}, agent_id="ceo")
+    r = ScriptedRouter([
+        j(action="tool", tool="tasks.create",
+          args={"type": "research.web", "input": {}, "agent_id": "developer.basic"}),
+        j(action="tool", tool="tasks.create",
+          args={"type": "research.web", "input": {"q": 1}, "agent_id": "research.generic"}),
+        j(action="final", output={"summary": "ok"}),
+    ])
+    assert execute_next(conn, r, manifests["ceo"]) == "done"
+    assert "solo acepta" in r.seen[1][-1]["content"]

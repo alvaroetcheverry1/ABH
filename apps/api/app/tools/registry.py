@@ -79,8 +79,16 @@ def report_write(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, 
 
 
 def tasks_create(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..agents.manifest import load_manifests
     from ..orchestrator import create_task
 
+    manifests = load_manifests()
+    agent = args.get("agent_id")
+    if agent not in manifests:
+        raise ToolError(f"agent_id debe ser uno de {sorted(a for a in manifests if a != 'ceo')}")
+    if args.get("type") not in manifests[agent].get("tipos_tarea", []):
+        raise ToolError(
+            f"{agent} solo acepta tareas de tipo {manifests[agent].get('tipos_tarea', [])}")
     tid, created = create_task(
         conn, ctx["goal_id"], str(args["type"]), args.get("input") or {},
         agent_id=args.get("agent_id"), parent_task_id=ctx.get("task_id"),

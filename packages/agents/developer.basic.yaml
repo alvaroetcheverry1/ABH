@@ -6,3 +6,4 @@ tiers: [high, free]
 herramientas: [sandbox.run, report.write]
 limites: {max_pasos: 15, eur_dia: 1.50}
 salida_requerida: [summary]
+tipos_tarea: [code.write]

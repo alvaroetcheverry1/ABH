@@ -8,3 +8,4 @@ tiers: [free, local, cheap]
 herramientas: [web.fetch, memory.write, report.write]
 limites: {max_pasos: 12, eur_dia: 0.75}
 salida_requerida: [summary, sources]
+tipos_tarea: [research.web]
