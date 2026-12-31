@@ -1,0 +1,95 @@
+"""Pipeline continuo de oportunidades: estados, transiciones válidas y deduplicación."""
+
+import hashlib
+import json
+import re
+import unicodedata
+
+import psycopg
+
+from ..events import emit
+from .scoring import Dim, ScoreResult, score_opportunity
+
+TRANSITIONS = {
+    "detected": {"research", "discarded"},
+    "research": {"analysis", "discarded"},
+    "analysis": {"validation", "research", "discarded"},
+    "validation": {"approved", "analysis", "discarded"},
+    "approved": {"development", "discarded"},
+    "development": {"launch", "discarded"},
+    "launch": {"operating", "discarded"},
+    "operating": {"scaled", "discarded"},
+    "scaled": {"operating", "discarded"},
+    "discarded": set(),
+}
+STOP = {"de", "la", "el", "los", "las", "para", "con", "y", "a", "the", "of", "for", "and", "to"}
+
+
+def dedupe_key(title: str) -> str:
+    t = unicodedata.normalize("NFKD", title.lower()).encode("ascii", "ignore").decode()
+    words = sorted({w for w in re.findall(r"[a-z0-9]+", t) if w not in STOP})
+    return hashlib.sha256(" ".join(words).encode()).hexdigest()[:32]
+
+
+def add_opportunity(
+    conn: psycopg.Connection, title: str, summary: str = "", category: str | None = None,
+    signal_ids: list[int] | None = None,
+) -> tuple[str, bool]:
+    key = dedupe_key(title)
+    row = conn.execute(
+        "INSERT INTO opportunities (title, summary, category, dedupe_key, signal_ids) "
+        "VALUES (%s,%s,%s,%s,%s) ON CONFLICT (dedupe_key) DO NOTHING RETURNING id",
+        (title, summary, category, key, signal_ids or []),
+    ).fetchone()
+    if row is None:
+        existing = conn.execute("SELECT id FROM opportunities WHERE dedupe_key=%s",
+                                (key,)).fetchone()
+        return str(existing["id"]), False
+    oid = str(row["id"])
+    emit(conn, "opportunity.detected", "intel", opportunity_id=oid, title=title)
+    return oid, True
+
+
+def transition(
+    conn: psycopg.Connection, opp_id: str, new_status: str, *, actor: str, reason: str = ""
+) -> None:
+    row = conn.execute("SELECT status FROM opportunities WHERE id=%s FOR UPDATE",
+                       (opp_id,)).fetchone()
+    if row is None:
+        raise ValueError("Oportunidad inexistente")
+    if new_status not in TRANSITIONS[row["status"]]:
+        raise ValueError(f"Transición no permitida: {row['status']} -> {new_status}")
+    if new_status == "discarded" and not reason:
+        raise ValueError("Descartar exige un motivo (alimenta el aprendizaje colectivo)")
+    conn.execute(
+        "UPDATE opportunities SET status=%s, discard_reason=%s, updated_at=now() WHERE id=%s",
+        (new_status, reason if new_status == "discarded" else None, opp_id),
+    )
+    emit(conn, "opportunity.transition", actor, opportunity_id=opp_id,
+         frm=row["status"], to=new_status, reason=reason)
+
+
+def apply_scores(conn: psycopg.Connection, opp_id: str, dims: dict[str, Dim]) -> ScoreResult:
+    res = score_opportunity(dims)
+    for name, d in dims.items():
+        conn.execute(
+            "INSERT INTO opportunity_scores (opportunity_id, dimension, value, confidence,"
+            " evidence) VALUES (%s,%s,%s,%s,%s) ON CONFLICT (opportunity_id, dimension) "
+            "DO UPDATE SET value=EXCLUDED.value, confidence=EXCLUDED.confidence,"
+            " evidence=EXCLUDED.evidence, updated_at=now()",
+            (opp_id, name, d.value, d.confidence, json.dumps(d.evidence)),
+        )
+    conn.execute(
+        "UPDATE opportunities SET score=%s, confidence=%s, rank_value=%s, updated_at=now() "
+        "WHERE id=%s", (res.score, res.confidence, res.rank_value, opp_id))
+    if res.rejected:
+        row = conn.execute("SELECT status FROM opportunities WHERE id=%s", (opp_id,)).fetchone()
+        if row["status"] != "discarded":
+            transition(conn, opp_id, "discarded", actor="scoring", reason=res.rejected)
+    return res
+
+
+def top_opportunities(conn: psycopg.Connection, limit: int = 10) -> list[dict]:
+    return conn.execute(
+        "SELECT * FROM opportunities WHERE status NOT IN ('discarded') AND rank_value IS NOT NULL"
+        " ORDER BY rank_value DESC LIMIT %s", (limit,)).fetchall()
