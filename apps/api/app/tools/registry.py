@@ -1,0 +1,103 @@
+"""Registro de herramientas integradas. Cada una declara su efecto para el motor de políticas."""
+
+import ipaddress
+import json
+import socket
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+import psycopg
+
+MAX_FETCH_BYTES = 500_000
+
+
+@dataclass
+class Tool:
+    id: str
+    effect: str  # lectura | escritura_local | escritura_externa | financiero
+    description: str
+    fn: Callable[[psycopg.Connection, dict[str, Any], dict[str, Any]], Any]
+    untrusted_output: bool = False
+
+
+class ToolError(Exception):
+    pass
+
+
+def check_public_url(url: str) -> None:
+    """Bloquea esquemas no web y destinos internos (SSRF)."""
+    p = urlparse(url)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        raise ToolError("Solo se permiten URLs http/https")
+    try:
+        infos = socket.getaddrinfo(p.hostname, None)
+    except socket.gaierror as exc:
+        raise ToolError("No se pudo resolver el dominio") from exc
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                or ip.is_multicast or ip.is_unspecified):
+            raise ToolError("Destino no permitido (red interna)")
+
+
+def web_fetch(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    url = str(args.get("url", ""))
+    check_public_url(url)
+    with httpx.Client(timeout=15, follow_redirects=False,
+                      headers={"User-Agent": "ABE-research/0.1"}) as c:
+        r = c.get(url)
+    if 300 <= r.status_code < 400:
+        loc = r.headers.get("location", "")
+        raise ToolError(f"Redirección a {loc}. Llama de nuevo con esa URL")
+    return {"status": r.status_code, "url": url, "text": r.text[:MAX_FETCH_BYTES // 10]}
+
+
+def memory_write(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    conf = args.get("confidence", "hypothesis")
+    if conf not in ("verified", "estimate", "hypothesis"):
+        raise ToolError("confidence debe ser verified, estimate o hypothesis")
+    row = conn.execute(
+        "INSERT INTO memories (scope, scope_id, content, provenance, confidence) "
+        "VALUES ('agent',%s,%s,%s,%s) RETURNING id",
+        (ctx["agent_id"], str(args.get("content", ""))[:5000],
+         json.dumps({"task_id": ctx.get("task_id"), "source": args.get("source")}), conf),
+    ).fetchone()
+    return {"memory_id": str(row["id"])}
+
+
+def report_write(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    row = conn.execute(
+        "INSERT INTO artifacts (task_id, kind, title, uri, created_by) "
+        "VALUES (%s,'report',%s,%s,%s) RETURNING id",
+        (ctx.get("task_id"), str(args.get("title", "Informe"))[:200],
+         str(args.get("body", ""))[:100_000], ctx["agent_id"]),
+    ).fetchone()
+    return {"artifact_id": str(row["id"])}
+
+
+def tasks_create(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..orchestrator import create_task
+
+    tid, created = create_task(
+        conn, ctx["goal_id"], str(args["type"]), args.get("input") or {},
+        agent_id=args.get("agent_id"), parent_task_id=ctx.get("task_id"),
+    )
+    return {"task_id": tid, "created": created}
+
+
+BUILTIN: dict[str, Tool] = {
+    t.id: t
+    for t in [
+        Tool("web.fetch", "lectura", "Descarga una URL pública. args: {url}", web_fetch,
+             untrusted_output=True),
+        Tool("memory.write", "escritura_local",
+             "Guarda un hecho. args: {content, confidence, source}", memory_write),
+        Tool("report.write", "escritura_local",
+             "Guarda un informe. args: {title, body}", report_write),
+        Tool("tasks.create", "escritura_local",
+             "Crea una subtarea. args: {type, input, agent_id}", tasks_create),
+    ]
+}

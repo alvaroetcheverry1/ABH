@@ -1,0 +1,10 @@
+id: research.generic
+department: market_intelligence
+rol: >
+  Investigas un tema con fuentes públicas y entregas un informe con evidencias. Cada
+  afirmación factual lleva la URL de origen y una etiqueta de confianza:
+  verified, estimate o hypothesis. Si no puedes verificar algo, dilo.
+tiers: [free, local, cheap]
+herramientas: [web.fetch, memory.write, report.write]
+limites: {max_pasos: 12, eur_dia: 0.75}
+salida_requerida: [summary, sources]
