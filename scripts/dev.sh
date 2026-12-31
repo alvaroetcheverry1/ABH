@@ -4,14 +4,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"
-RUN=.run; mkdir -p "$RUN"
+ROOT=$(pwd); RUN="$ROOT/.run"; mkdir -p "$RUN"
 
 start_bg() { # nombre, directorio, comando...
   local name=$1 dir=$2; shift 2
   if [ -f "$RUN/$name.pid" ] && kill -0 "$(cat "$RUN/$name.pid")" 2>/dev/null; then
     echo "$name ya está en marcha"; return
   fi
-  (cd "$dir" && nohup "$@" > "../../$RUN/$name.log" 2>&1 & echo $! > "../../$RUN/$name.pid")
+  (cd "$ROOT/$dir" && nohup "$@" > "$RUN/$name.log" 2>&1 < /dev/null & echo $! > "$RUN/$name.pid")
   echo "$name iniciado"
 }
 

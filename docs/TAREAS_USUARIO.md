@@ -11,7 +11,7 @@ escríbelas tú en el archivo indicado.
 - [ ] **3. (Opcional) Clave de OpenRouter** para rutas `:free`. Dónde: https://openrouter.ai/keys.
       En `.env`: `OPENROUTER_API_KEY=...`. No cargues saldo de pago todavía.
 - [ ] **4. (Opcional) Clave de Groq.** Dónde: https://console.groq.com/keys. En `.env`: `GROQ_API_KEY=...`.
-- [ ] **5. Mirar el dashboard.** Dónde: Terminal, `cd "/Users/alvaromola/Autonomous Business Hub " && scripts/dev.sh start`
+- [ ] **5. Mirar el dashboard** (yo ya lo revisé con un navegador automático y corregí detalles). Dónde: Terminal, `cd "/Users/alvaromola/Autonomous Business Hub " && scripts/dev.sh start`
       y abrir http://127.0.0.1:3000. Dime qué cambiarías (diseño, textos, pantallas).
 
 ## Pronto (Fase 2, inteligencia de mercado)
@@ -29,15 +29,21 @@ escríbelas tú en el archivo indicado.
 
 ## Antes del primer negocio real (Fase 3)
 
-- [ ] **11. Reunión con tu gestor/asesor.** Preguntas: IVA y OSS para ventas digitales a particulares de la UE
+- [ ] **11. Reunión con tu gestor/asesor.** Guion preparado en `docs/BRIEFING_GESTOR.md`. Preguntas resumidas: Preguntas: IVA y OSS para ventas digitales a particulares de la UE
       y fuera de la UE; si conviene vender a través de un Merchant of Record (Lemon Squeezy, Paddle);
       si el objeto social de la SL cubre estas actividades; obligaciones RGPD; facturación electrónica.
 - [ ] **12. Dominio** para la SL y email de operaciones (`ops@dominio`). Dónde: Cloudflare Registrar o similar (~10 €/año).
       Después: Cloudflare Email Routing (gratis) para reenviar a tu Gmail.
 - [ ] **13. Cuenta de cobros** (Lemon Squeezy o Paddle) a nombre de la SL, según lo que diga el gestor.
       Requiere tu verificación de identidad. No la creo yo.
-- [ ] **14. Decidir el primer vertical de negocio** (recomendado: productos digitales/plantillas/guías).
-- [ ] **15. Decidir idioma/mercado inicial** (propuesto: inglés).
+- [ ] **14. Confirmar el primer vertical.** Análisis en `docs/DECISIONES_NEGOCIO.md` (recomendado: plantillas/guías digitales).
+- [ ] **15. Confirmar idioma/mercado inicial** (propuesto: inglés; razones en `docs/DECISIONES_NEGOCIO.md`).
+
+## Hecho por mí (ya no tienes que hacerlo)
+- Las variables de las claves (`GITHUB_TOKEN`, `YOUTUBE_API_KEY`, `REDDIT_*`, `PRODUCTHUNT_TOKEN`) ya están como
+  líneas vacías en `.env`: solo pega el valor tras el `=`.
+- Para comprobar qué claves funcionan sin enseñarlas: `python3 scripts/check_keys.py`.
+- PATH de tu Terminal, revisión visual del dashboard, briefing del gestor y análisis de verticales.
 
 ## Mantenimiento
 

@@ -21,7 +21,7 @@ export default function Tasks() {
       <Card title="Tareas">
         {!data?.length ? <Empty>No hay tareas.</Empty> : (
           <table className="w-full text-left font-mono text-xs">
-            <thead className="text-zinc-600"><tr><th className="pb-2">Hora</th><th>Tipo</th><th>Agente</th><th>Estado</th></tr></thead>
+            <thead className="text-zinc-600"><tr><th className="pb-2 font-normal">Hora</th><th className="font-normal">Tipo</th><th className="font-normal">Agente</th><th className="font-normal">Estado</th></tr></thead>
             <tbody>
               {data.map((t) => (
                 <tr key={t.id} onClick={() => setOpen(t.id)} className={`cursor-pointer border-t border-zinc-900 hover:bg-zinc-900 ${open === t.id ? "bg-zinc-900" : ""}`}>

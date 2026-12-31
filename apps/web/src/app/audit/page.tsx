@@ -11,7 +11,7 @@ export default function Audit() {
     <Card title="Registro de auditoría (solo inserción)">
       {!data?.length ? <Empty>Sin registros.</Empty> : (
         <table className="w-full text-left font-mono text-xs">
-          <thead className="text-zinc-600"><tr><th className="pb-2">#</th><th>Hora</th><th>Actor</th><th>Herramienta</th><th>Decisión</th></tr></thead>
+          <thead className="text-zinc-600"><tr><th className="pb-2 font-normal">#</th><th className="font-normal">Hora</th><th className="font-normal">Actor</th><th className="font-normal">Herramienta</th><th className="font-normal">Decisión</th></tr></thead>
           <tbody>
             {data.map((r) => (
               <tr key={r.id} className="border-t border-zinc-900">
