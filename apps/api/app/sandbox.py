@@ -48,9 +48,9 @@ def run_python(code: str, *, timeout_s: int = 30, memory_mb: int = 512) -> Sandb
         IMAGE, "python", "-I", "-c", "import sys;exec(compile(sys.stdin.read(),'sandbox','exec'))",
     ]
     try:
-        p = subprocess.run(cmd, input=code, capture_output=True, text=True, timeout=timeout_s)
+        p = subprocess.run(cmd, input=code, capture_output=True, text=True, timeout=timeout_s, check=False)
     except subprocess.TimeoutExpired:
-        subprocess.run([docker, "kill", name], capture_output=True)
+        subprocess.run([docker, "kill", name], capture_output=True, check=False)
         return SandboxResult(-1, "", "tiempo excedido", timed_out=True)
     except OSError as exc:
         raise SandboxUnavailable(str(exc)) from exc
