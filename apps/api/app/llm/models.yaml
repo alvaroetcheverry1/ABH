@@ -6,10 +6,13 @@ tiers:
   local:
     - {model: "ollama/qwen2.5:3b", free: true}
   free:
-    - {model: "gemini/gemini-2.0-flash", free: true, requires_env: GEMINI_API_KEY}
+    # "gemini-flash-latest" es un alias de Google que sigue al Flash vigente (los nombres rotan).
+    - {model: "gemini/gemini-flash-latest", free: true, requires_env: GEMINI_API_KEY}
+    # Rutas :free de OpenRouter: 20 peticiones/min y 50/día. La lista rota; verifica el id.
+    - {model: "openrouter/openrouter/free", free: true, requires_env: OPENROUTER_API_KEY}
     - {model: "groq/llama-3.3-70b-versatile", free: true, requires_env: GROQ_API_KEY}
   cheap:
-    - {model: "openrouter/google/gemini-2.0-flash-001", free: false, requires_env: OPENROUTER_API_KEY}
+    - {model: "gemini/gemini-flash-latest", free: false, requires_env: GEMINI_PAID_KEY}
   high:
     - {model: "anthropic/claude-sonnet-4-5", free: false, requires_env: ANTHROPIC_API_KEY}
     - {model: "openai/gpt-4.1", free: false, requires_env: OPENAI_API_KEY}

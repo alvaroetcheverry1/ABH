@@ -1,0 +1,46 @@
+# Tareas que solo puedes hacer tú
+
+Marca con [x] lo que vayas completando. Orden por prioridad. Nunca pegues claves en el chat:
+escríbelas tú en el archivo indicado.
+
+## Ahora (desbloquea el trabajo con modelos buenos)
+
+- [ ] **1. Gestor de contraseñas con 2FA.** Dónde: https://bitwarden.com (gratis). Guarda ahí todo lo demás.
+- [ ] **2. Clave de Google Gemini (API gratuita).** Dónde: https://aistudio.google.com/apikey con alvarostrategy@gmail.com.
+      Qué hacer: pegar en `/Users/alvaromola/Autonomous Business Hub /.env` la línea `GEMINI_API_KEY=tu_clave`.
+- [ ] **3. (Opcional) Clave de OpenRouter** para rutas `:free`. Dónde: https://openrouter.ai/keys.
+      En `.env`: `OPENROUTER_API_KEY=...`. No cargues saldo de pago todavía.
+- [ ] **4. (Opcional) Clave de Groq.** Dónde: https://console.groq.com/keys. En `.env`: `GROQ_API_KEY=...`.
+- [ ] **5. Mirar el dashboard.** Dónde: Terminal, `cd "/Users/alvaromola/Autonomous Business Hub " && scripts/dev.sh start`
+      y abrir http://127.0.0.1:3000. Dime qué cambiarías (diseño, textos, pantallas).
+
+## Pronto (Fase 2, inteligencia de mercado)
+
+- [ ] **6. Cuenta de GitHub** con el mismo Gmail, y un repositorio **privado** para el proyecto.
+      Dónde: https://github.com/new. Luego me das la URL y te indico cómo subir el código.
+- [ ] **7. Reddit: app de API** (script app, solo lectura). Dónde: https://www.reddit.com/prefs/apps.
+      En `.env`: `REDDIT_CLIENT_ID=` y `REDDIT_CLIENT_SECRET=`. Lee antes los términos de uso de la API.
+- [ ] **8. Product Hunt: token de desarrollador.** Dónde: https://www.producthunt.com/v2/oauth/applications.
+      En `.env`: `PRODUCTHUNT_TOKEN=`.
+- [ ] **9. YouTube Data API.** Dónde: https://console.cloud.google.com (proyecto nuevo, activar YouTube Data API v3).
+      En `.env`: `YOUTUBE_API_KEY=`. Pon límite de cuota.
+- [ ] **10. GitHub token personal** (solo lectura pública) para ampliar el límite de la API.
+      Dónde: GitHub > Settings > Developer settings. En `.env`: `GITHUB_TOKEN=`.
+
+## Antes del primer negocio real (Fase 3)
+
+- [ ] **11. Reunión con tu gestor/asesor.** Preguntas: IVA y OSS para ventas digitales a particulares de la UE
+      y fuera de la UE; si conviene vender a través de un Merchant of Record (Lemon Squeezy, Paddle);
+      si el objeto social de la SL cubre estas actividades; obligaciones RGPD; facturación electrónica.
+- [ ] **12. Dominio** para la SL y email de operaciones (`ops@dominio`). Dónde: Cloudflare Registrar o similar (~10 €/año).
+      Después: Cloudflare Email Routing (gratis) para reenviar a tu Gmail.
+- [ ] **13. Cuenta de cobros** (Lemon Squeezy o Paddle) a nombre de la SL, según lo que diga el gestor.
+      Requiere tu verificación de identidad. No la creo yo.
+- [ ] **14. Decidir el primer vertical de negocio** (recomendado: productos digitales/plantillas/guías).
+- [ ] **15. Decidir idioma/mercado inicial** (propuesto: inglés).
+
+## Mantenimiento
+
+- Tras reiniciar el Mac: `scripts/dev.sh start` (arranca Docker/Colima, Postgres, API, worker y web).
+- Para modelos locales: `ollama serve` en otra terminal.
+- Copia de seguridad: `scripts/backup.sh backup`.
