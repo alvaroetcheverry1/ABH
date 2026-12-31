@@ -1,0 +1,16 @@
+# Servicios de desarrollo local. Solo escuchan en 127.0.0.1.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: abe
+      POSTGRES_DB: abe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U abe"]
+      interval: 5s
+      retries: 10
+volumes:
+  pgdata:
