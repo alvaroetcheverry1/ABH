@@ -53,6 +53,13 @@ CHECKS = {
     "YOUTUBE_API_KEY": lambda k: get(f"https://www.googleapis.com/youtube/v3/videoCategories?part=snippet&regionCode=ES&key={k}"),
 }
 
+def stripe_excess(key: str) -> list[str]:
+    """Recursos sensibles que la clave puede LEER y no necesitamos (solo lecturas, no cambia nada)."""
+    return [r for r in ("balance", "charges?limit=1", "customers?limit=1", "refunds?limit=1",
+                        "payouts?limit=1", "checkout/sessions?limit=1")
+            if get(f"https://api.stripe.com/v1/{r}", {"Authorization": f"Bearer {key}"}) == 200]
+
+
 if __name__ == "__main__":
     env = load()
     for name, fn in CHECKS.items():
@@ -64,3 +71,11 @@ if __name__ == "__main__":
         print(f"{name:20} {'OK' if code == 200 else f'ERROR (HTTP {code})'}")
     for name in ("CLOUDFLARE_ACCOUNT_ID", "REDDIT_CLIENT_ID", "PRODUCTHUNT_TOKEN", "LEMONSQUEEZY_WEBHOOK_SECRET"):
         print(f"{name:20} {'definida (sin comprobar)' if env.get(name) else 'vacía'}")
+    if env.get("STRIPE_API_KEY"):
+        extra = stripe_excess(env["STRIPE_API_KEY"])
+        if extra:
+            print("AVISO Stripe: la clave tiene permisos de más (lectura de: "
+                  + ", ".join(e.split("?")[0] for e in extra) + "). Solo necesita Products, Prices "
+                  "y Payment Links.")
+        else:
+            print("Stripe: permisos mínimos correctos.")
