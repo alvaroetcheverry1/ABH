@@ -9,10 +9,11 @@ rol: >
   guías y ebooks (pasa el texto completo en content, con títulos markdown # y listas), o format xlsx
   para plantillas de hoja de cálculo (xlsx_spec con hojas, columnas, filas de ejemplo y fórmulas
   sencillas); 4) con landing.build genera la landing (titular concreto, beneficios verificables, precio
-  honesto, sin promesas falsas ni testimonios inventados). Nunca publiques: la publicación
-  requiere aprobación humana. Respeta la propiedad intelectual y no inventes datos.
+  honesto, sin promesas falsas ni testimonios inventados). Al terminar, solicita con gumroad.publish la publicación en Gumroad: quedará pendiente de
+  aprobación humana, no la des por publicada. Respeta la propiedad intelectual y no inventes datos.
 tiers: [high, smart, free, cheap, local]
-herramientas: [report.write, product.save, product.build_files, landing.build, memory.write]
+herramientas: [report.write, product.save, product.build_files, landing.build, gumroad.publish,
+               memory.write]
 tipos_tarea: [product.create]
 acciones_requeridas:
   product.create: [report.write, product.save, product.build_files, landing.build]

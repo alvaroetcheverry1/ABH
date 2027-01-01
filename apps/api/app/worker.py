@@ -96,6 +96,24 @@ def stripe_tick() -> None:
         log.exception("Consulta a Stripe fallida")
 
 
+_last_gumroad = 0.0
+
+
+def gumroad_tick() -> None:
+    """Cada 10 minutos: ventas de productos publicados por el sistema en Gumroad."""
+    global _last_gumroad
+    from .gumroad import INTERVAL_S, poll_sales
+
+    if time.monotonic() - _last_gumroad < INTERVAL_S:
+        return
+    _last_gumroad = time.monotonic()
+    try:
+        with connect() as c:
+            poll_sales(c)
+    except Exception:
+        log.exception("Consulta a Gumroad fallida")
+
+
 def maintenance_tick() -> None:
     """Tareas periódicas baratas y deterministas: alertas de coste y aprendizajes."""
     from .costs import check_alerts
@@ -119,6 +137,7 @@ def main(poll_seconds: float = 2.0) -> None:
         schedule_discovery()
         maintenance_tick()
         stripe_tick()
+        gumroad_tick()
         schedule_reviews()
         work += tick(router, manifests)
         if work == 0:

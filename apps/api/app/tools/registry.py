@@ -282,6 +282,15 @@ def opportunity_review(conn: psycopg.Connection, args: dict[str, Any], ctx: dict
         raise ToolError(f"revisión inválida: {exc}") from exc
 
 
+def gumroad_publish(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..gumroad import GumroadError, publish_product
+
+    try:
+        return publish_product(conn, str(args.get("product_id")), ctx["agent_id"])
+    except GumroadError as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def _as_text(x: Any) -> str:
     """Modelos pequeños devuelven {'description': ...} en vez de texto: se normaliza."""
     if isinstance(x, dict):
@@ -426,6 +435,9 @@ BUILTIN: dict[str, Tool] = {
         Tool("checkout.create_link", "escritura_externa",
              "Crea un enlace de pago de Stripe para un experimento y regenera su landing "
              "(requiere aprobación humana). args: {experiment_id}", checkout_create_link),
+        Tool("gumroad.publish", "escritura_externa",
+             "Publica el producto (con sus archivos) en Gumroad para venderlo allí (requiere "
+             "aprobación humana). args: {product_id}", gumroad_publish),
         Tool("landing.publish", "escritura_externa",
              "Publica la landing de un experimento en Cloudflare Pages (requiere aprobación "
              "humana). args: {experiment_id}", landing_publish),

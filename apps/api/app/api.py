@@ -562,3 +562,16 @@ def business_instruct(bid: str, body: InstructionIn, user: User = Depends(curren
 @router.get("/me")
 def me(user: User = Depends(current_user)) -> dict[str, str | None]:
     return {"id": user.id, "name": user.name, "email": user.email, "role": user.role}
+
+
+
+@router.post("/products/{pid}/gumroad")
+def product_publish_gumroad(pid: str, user: User = Depends(current_user)) -> dict[str, Any]:
+    """Publicación iniciada por una persona: el clic es la aprobación."""
+    from .gumroad import GumroadError, publish_product
+
+    with connect_as(user.id, user.role) as c:
+        try:
+            return publish_product(c, pid, "user")
+        except GumroadError as exc:
+            raise HTTPException(400, str(exc)) from exc

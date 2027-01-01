@@ -10,7 +10,7 @@ import { BUSINESS_NEXT, BUSINESS_STATUS, decisionLabel } from "@/lib/labels";
 type Detail = {
   business: { id: string; name: string; description: string; status: string; sector: string | null; budget_eur: string; objectives: string[]; closed_reason: string | null };
   pnl: { revenue_eur: number; fees_eur: number; refunds_eur: number; ai_cost_eur: number; costs_eur: number; profit_eur: number };
-  products: { id: string; title: string; kind: string; price_eur: string; status: string; locale: string }[];
+  products: { id: string; title: string; kind: string; price_eur: string; status: string; locale: string; files: string[]; gumroad_url: string | null }[];
   experiments: { id: string; status: string; hypothesis: string; published_url: string | null; checkout_url: string | null; totals: Record<string, number> | null }[];
   decisions: { id: number; created_at: string; actor: string; decision: string; rationale: string }[];
   tasks: { id: string; type: string; agent_id: string | null; status: string; created_at: string }[];
@@ -34,6 +34,16 @@ export default function NegocioView() {
       setInfo(null);
     } catch (e) {
       setInfo(String(e).slice(0, 160));
+    }
+    reload();
+  };
+  const publishGumroad = async (pid: string, title: string) => {
+    if (!window.confirm(`¿Publicar "${title}" en Gumroad? Quedará a la venta públicamente.`)) return;
+    try {
+      const r = await post<{ url: string; warning?: string }>(`products/${pid}/gumroad`);
+      setInfo(r.warning ? `Publicado con aviso: ${r.warning}` : `Publicado: ${r.url}`);
+    } catch (e) {
+      setInfo(String(e).slice(0, 200));
     }
     reload();
   };
@@ -88,9 +98,19 @@ export default function NegocioView() {
           {!data.products.length ? <Empty>Sin productos todavía.</Empty> : (
             <ul className="space-y-2 text-sm">
               {data.products.map((p) => (
-                <li key={p.id} className="flex justify-between border-t border-zinc-900 pt-2">
-                  <span>{p.title} <span className="font-mono text-xs text-zinc-600">{p.kind} · {p.locale}</span></span>
-                  <span className="font-mono">{eur(p.price_eur)}</span>
+                <li key={p.id} className="border-t border-zinc-900 pt-2">
+                  <div className="flex justify-between">
+                    <span>{p.title} <span className="font-mono text-xs text-zinc-600">{p.kind} · {p.locale}</span></span>
+                    <span className="font-mono">{eur(p.price_eur)}</span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between font-mono text-xs text-zinc-500">
+                    <span>{p.files?.length ? `Archivos: ${p.files.join(", ")}` : "Sin archivo entregable"}</span>
+                    {p.gumroad_url ? (
+                      <a href={p.gumroad_url} target="_blank" rel="noreferrer" className="text-emerald-400 hover:underline">En venta en Gumroad ↗</a>
+                    ) : p.files?.length ? (
+                      <button onClick={() => publishGumroad(p.id, p.title)} className="rounded border border-emerald-700 px-2 py-1 text-emerald-400 hover:bg-emerald-950">Publicar en Gumroad</button>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>

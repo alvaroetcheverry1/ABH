@@ -97,6 +97,13 @@ Las claves de Gemini, OpenRouter y OpenAI se pegaron en la conversación y se co
 - Las landings con enlace de modo pruebas **nunca se publican**. Para vender de verdad: clave `rk_live_` y tu
   aprobación expresa.
 
+## Gumroad
+
+- [x] **G1.** Cuenta creada y método de cobro añadido.
+- [ ] **G2.** Token: Settings → Advanced → Applications → crear "abe" (redirect `http://localhost`) →
+      **Generate access token**. Guárdalo con el comando silencioso en `GUMROAD_ACCESS_TOKEN` y comprueba con
+      `python3 scripts/check_keys.py`.
+
 ## Mantenimiento
 
 - Tras reiniciar el Mac: `scripts/dev.sh start` (arranca Docker/Colima, Postgres, API, worker y web).
