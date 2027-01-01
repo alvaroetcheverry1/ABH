@@ -65,6 +65,19 @@ def schedule_discovery() -> None:
                                  agent_id="opportunity.discovery", key=key)
 
 
+def schedule_reviews() -> None:
+    """Crea hasta 3 revisiones cruzadas por ciclo para oportunidades nuevas ya puntuadas."""
+    from . import orchestrator
+    from .intel.review import pending_reviews
+
+    with connect() as c:
+        for oid in pending_reviews(c):
+            gid = orchestrator.create_goal(c, "scheduler", "Revisión cruzada de oportunidad")
+            orchestrator.create_task(c, gid, "review.run", {"opportunity_id": oid},
+                                     agent_id="opportunity.reviewer",
+                                     key=f"review|{oid}")
+
+
 def maintenance_tick() -> None:
     """Tareas periódicas baratas y deterministas: alertas de coste y aprendizajes."""
     from .costs import check_alerts
@@ -87,6 +100,7 @@ def main(poll_seconds: float = 2.0) -> None:
         work = intel_tick()
         schedule_discovery()
         maintenance_tick()
+        schedule_reviews()
         work += tick(router, manifests)
         if work == 0:
             time.sleep(poll_seconds)

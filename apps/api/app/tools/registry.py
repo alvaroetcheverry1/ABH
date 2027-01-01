@@ -206,6 +206,31 @@ def checkout_create_link(conn: psycopg.Connection, args: dict[str, Any], ctx: di
         raise ToolError(str(exc)) from exc
 
 
+def opportunity_get(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    """Datos de la oportunidad SIN las puntuaciones del primer modelo (revisión independiente)."""
+    o = conn.execute(
+        "SELECT id, title, summary, category, capital_required_eur, capital_note, signal_ids "
+        "FROM opportunities WHERE id=%s", (args.get("opportunity_id"),)).fetchone()
+    if o is None:
+        raise ToolError("oportunidad inexistente")
+    ev = conn.execute(
+        "SELECT title, url, source_id FROM raw_items WHERE id IN ("
+        " SELECT (jsonb_array_elements_text(evidence->'items'))::bigint FROM signals "
+        " WHERE id = ANY(%s)) LIMIT 8", (o["signal_ids"],)).fetchall()
+    return {"opportunity": {k: (str(v) if k == "id" else v) for k, v in o.items()
+                            if k != "signal_ids"}, "evidence": ev}
+
+
+def opportunity_review(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..intel.review import save_review
+
+    try:
+        return save_review(conn, str(args["opportunity_id"]), ctx["agent_id"], args.get("model"),
+                           args["dimensions"], str(args["verdict"]), str(args["rationale"]))
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise ToolError(f"revisión inválida: {exc}") from exc
+
+
 def _as_text(x: Any) -> str:
     """Modelos pequeños devuelven {'description': ...} en vez de texto: se normaliza."""
     if isinstance(x, dict):
@@ -264,6 +289,13 @@ BUILTIN: dict[str, Tool] = {
         Tool("learnings.read", "lectura",
              "Aprendizajes de negocios anteriores (fallos y patrones). args: {category}",
              learnings_read),
+        Tool("opportunity.get", "lectura",
+             "Lee una oportunidad y su evidencia, sin puntuaciones previas. args: {opportunity_id}",
+             opportunity_get, untrusted_output=True),
+        Tool("opportunity.review", "escritura_local",
+             "Guarda tu revisión independiente. args: {opportunity_id, dimensions:{dim:{value:0-100,"
+             "confidence:verified|estimate|hypothesis}}, verdict:pursue|watch|discard, rationale}",
+             opportunity_review),
         Tool("opportunity.create", "escritura_local",
              "Registra una oportunidad. args: {title, summary, category, signal_ids, "
              "capital_required_eur (0 si no hay inversión), capital_note}",

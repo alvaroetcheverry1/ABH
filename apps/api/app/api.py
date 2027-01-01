@@ -207,7 +207,8 @@ def intel_overview() -> dict[str, Any]:
             "SELECT classification, count(*) AS n FROM signals WHERE kind='trend' "
             "AND created_at::date = (SELECT max(created_at::date) FROM signals WHERE kind='trend') GROUP BY 1").fetchall()
         opps = c.execute(
-            "SELECT id, title, status, category, score, confidence, rank_value, created_at "
+            "SELECT id, title, status, category, score, confidence, rank_value, created_at, "
+            "review_status, review_verdict, capital_required_eur "
             "FROM opportunities ORDER BY (status='discarded'), rank_value DESC NULLS LAST, "
             "created_at DESC LIMIT 50").fetchall()
         by_status = c.execute(

@@ -5,7 +5,7 @@ import { post, shortTime, useApi } from "@/lib/api";
 
 type Source = { id: string; kind: string; enabled: boolean; reliability: string; last_run_at: string | null; last_status: string | null; items: number; frequency_minutes: number };
 type Signal = { id: number; topic: string; strength: string; classification: string; evidence: { sources: string[]; baseline?: boolean; current: number; previous: number } };
-type Opp = { id: string; title: string; status: string; category: string | null; score: string | null; confidence: string | null; rank_value: string | null };
+type Opp = { id: string; title: string; status: string; category: string | null; score: string | null; confidence: string | null; rank_value: string | null; review_status: string; review_verdict: string | null; capital_required_eur: string };
 type Intel = { sources: Source[]; signals: Signal[]; classes: { classification: string; n: number }[]; opportunities: Opp[]; by_status: { status: string; n: number }[] };
 type Report = {
   opportunity: Opp & { summary: string; discard_reason: string | null };
@@ -43,7 +43,7 @@ export default function Intelligence() {
         <Card title="Oportunidades (por valor ajustado a la confianza)">
           {!data?.opportunities.length ? <Empty>Aún no hay oportunidades. El descubrimiento corre una vez al día.</Empty> : (
             <table className="w-full text-left font-mono text-xs">
-              <thead className="text-zinc-600"><tr><th className="pb-2 font-normal">Título</th><th className="font-normal">Estado</th><th className="font-normal">Score</th><th className="font-normal">Conf.</th></tr></thead>
+              <thead className="text-zinc-600"><tr><th className="pb-2 font-normal">Título</th><th className="font-normal">Estado</th><th className="font-normal">Score</th><th className="font-normal">Conf.</th><th className="font-normal">2ª opinión</th></tr></thead>
               <tbody>
                 {data.opportunities.map((o) => (
                   <tr key={o.id} onClick={() => setOpen(o.id)} className={`cursor-pointer border-t border-zinc-900 hover:bg-zinc-900 ${open === o.id ? "bg-zinc-900" : ""}`}>
@@ -51,6 +51,9 @@ export default function Intelligence() {
                     <td className={o.status === "discarded" ? "text-zinc-600" : "text-sky-400"}>{o.status}</td>
                     <td>{o.score ?? "-"}</td>
                     <td>{o.confidence ? `${(Number(o.confidence) * 100).toFixed(0)}%` : "-"}</td>
+                    <td className={o.review_status === "disputed" ? "text-amber-400" : o.review_status === "agreed" ? "text-emerald-400" : "text-zinc-600"}>
+                      {o.review_status === "unreviewed" ? "-" : `${o.review_status === "agreed" ? "coincide" : "discrepa"} · ${o.review_verdict}`}
+                    </td>
                   </tr>
                 ))}
               </tbody>
