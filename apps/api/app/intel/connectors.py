@@ -173,7 +173,7 @@ def stackexchange(config: dict[str, Any], client: httpx.Client | None = None) ->
 
     since = int((datetime.now(UTC) - timedelta(days=int(config.get("days", 30)))).timestamp())
     items: list[Item] = []
-    for site in config.get("sites", [])[:8]:
+    for site in config.get("sites", [])[:16]:
         params = {"order": "desc", "sort": "votes", "site": site, "fromdate": since,
                   "pagesize": int(config.get("limit", 25))}
         if config.get("key"):

@@ -128,13 +128,20 @@ def intel_signals(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str,
 
 def intel_pain_items(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
     """Publicaciones en bruto de fuentes de quejas/peticiones, ordenadas por interacción."""
+    # Muestra equilibrada: las mejores de cada fuente y de cada sitio (no solo las más votadas,
+    # que en público técnico son casi siempre sobre IA) para no sesgar el descubrimiento.
+    limit = min(int(args.get("limit", 24)), 40)
     rows = conn.execute(
-        "SELECT r.source_id, r.title, r.url, left(r.content, 300) AS text, "
-        " COALESCE((r.metadata->>'score')::int, 0) AS score, "
-        " COALESCE((r.metadata->>'comments')::int, 0) AS comments, r.published_at "
-        "FROM raw_items r JOIN sources s ON s.id = r.source_id "
-        "WHERE s.config->>'signal_kind' = 'pain' AND r.collected_at >= now() - interval '30 days' "
-        "ORDER BY score DESC LIMIT %s", (min(int(args.get("limit", 20)), 40),)).fetchall()
+        "SELECT source_id, title, url, text, score, comments, published_at, grp FROM ("
+        " SELECT r.source_id, r.title, r.url, left(r.content, 300) AS text,"
+        "  COALESCE((r.metadata->>'score')::int, 0) AS score,"
+        "  COALESCE((r.metadata->>'comments')::int, 0) AS comments, r.published_at,"
+        "  COALESCE(r.metadata->>'site', r.source_id) AS grp,"
+        "  row_number() OVER (PARTITION BY COALESCE(r.metadata->>'site', r.source_id)"
+        "   ORDER BY COALESCE((r.metadata->>'score')::int, 0) DESC) AS rn"
+        " FROM raw_items r JOIN sources s ON s.id = r.source_id"
+        " WHERE s.config->>'signal_kind' = 'pain' AND r.collected_at >= now() - interval '30 days'"
+        ") x WHERE rn <= 3 ORDER BY rn, score DESC LIMIT %s", (limit,)).fetchall()
     return rows
 
 
@@ -152,11 +159,15 @@ def learnings_read(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str
 
 
 def opportunity_create(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
-    from ..intel.pipeline import add_opportunity
+    from ..intel.pipeline import add_opportunity, similar_existing
 
     title = str(args.get("title", "")).strip()
     if len(title) < 8:
         raise ToolError("title demasiado corto")
+    dup = similar_existing(conn, title)
+    if dup:
+        raise ToolError(f"Demasiado parecida a una oportunidad existente: '{dup}'. Propón una idea "
+                        "de otro sector o problema distinto.")
     ids = [int(i) for i in args.get("signal_ids", []) if str(i).isdigit()]
     oid, created = add_opportunity(conn, title[:200], str(args.get("summary", ""))[:2000],
                                    args.get("category"), ids)

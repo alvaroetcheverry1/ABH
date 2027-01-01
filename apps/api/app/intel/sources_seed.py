@@ -20,18 +20,22 @@ DEFAULT_SOURCES = [
         "is there a service", "would pay for", "pain point", "too expensive"]}, 360, 0.6,
      "API pública de Hacker News (Algolia). Quejas y peticiones en Ask HN."),
     ("stackexchange.pain", "stackexchange", {"signal_kind": "pain", "days": 30, "limit": 25,
-                                             "sites": ["webmasters", "graphicdesign", "pm", "money",
-                                                       "writing", "ux"]}, 720, 0.6,
+                                             "sites": ["freelancing", "workplace", "money", "diy",
+                                                       "cooking", "parenting", "pets", "travel",
+                                                       "gardening", "writing", "graphicdesign",
+                                                       "webmasters", "pm", "ux"]}, 720, 0.6,
      "API pública de Stack Exchange. Preguntas más votadas: problemas recurrentes."),
 ]
 
 
 def seed_sources(conn: psycopg.Connection) -> int:
+    """Inserta las fuentes que falten y actualiza la configuración de las existentes."""
     n = 0
     for sid, kind, cfg, freq, rel, notes in DEFAULT_SOURCES:
         cur = conn.execute(
             "INSERT INTO sources (id, kind, config, frequency_minutes, reliability, terms_notes)"
-            " VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING",
+            " VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO UPDATE SET config=EXCLUDED.config,"
+            " terms_notes=EXCLUDED.terms_notes",
             (sid, kind, json.dumps(cfg), freq, rel, notes))
         n += cur.rowcount
     return n

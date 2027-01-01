@@ -156,3 +156,28 @@ def test_pain_sources_are_separated_from_trends(conn):
         "SELECT id FROM sources WHERE config->>'signal_kind'='pain'").fetchall()}
     assert all(set(p["evidence"]["sources"]) <= pain_sources for p in pain)
     assert all(not set(t["sources"]) & pain_sources for t in trends)  # dolor nunca en tendencias
+
+
+def test_similar_existing_catches_renamed_duplicates(conn):
+    pl.add_opportunity(conn, "PrivaShield zz: Local-First AI Privacy Wrapper for Desktop Apps")
+    assert pl.similar_existing(conn, "Privacy wrapper desktop for AI zz tools") is not None
+    assert pl.similar_existing(conn, "Meal planning templates for busy parents") is None
+
+
+def test_generic_words_alone_do_not_trigger(conn):
+    pl.add_opportunity(conn, "AI platform tool app zzgen")
+    assert pl.similar_existing(conn, "AI app platform for dog walkers") is None
+
+
+def test_pain_items_are_balanced_across_groups(conn):
+    from app.tools.registry import BUILTIN
+
+    conn.execute("INSERT INTO sources (id, kind, reliability, config) VALUES "
+                 "('bal1','rss',0.6,'{\"signal_kind\":\"pain\"}'), ('bal2','rss',0.6,'{\"signal_kind\":\"pain\"}')")
+    ingest_items(conn, "bal1", [cn.Item(str(i), f"popular zzbal {i}", "u", "", None,
+                                        {"score": 100000 + i}) for i in range(10)])
+    ingest_items(conn, "bal2", [cn.Item("x", "menos votada zzbal", "u", "", None, {"score": 1})])
+    out = BUILTIN["intel.pain_items"].fn(conn, {"limit": 40}, {})
+    mine = [r for r in out if "zzbal" in r["title"]]
+    assert sum(1 for r in mine if r["source_id"] == "bal1") <= 3
+    assert any(r["source_id"] == "bal2" for r in mine)

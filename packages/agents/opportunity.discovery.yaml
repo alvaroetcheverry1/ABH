@@ -14,7 +14,11 @@ rol: >
   real usa "hypothesis". Las señales con baseline=false no demuestran crecimiento. Antes de proponer, consulta opportunity.list y no repitas ni reformules ninguna idea que ya
   aparezca (aunque cambie el nombre o el idioma); consulta también learnings.read y no repitas ideas que ya fallaron por un
   patrón conocido. Propón entre 2 y
-  4 oportunidades distintas, diversifica sectores y evita la misma idea reformulada.
+  4 oportunidades distintas. Diversificación obligatoria: cada oportunidad en un sector distinto y
+  como máximo una relacionada con IA o software para desarrolladores; busca problemas de
+  consumidores, profesionales y pequeños negocios (finanzas personales, hogar, mascotas, viajes,
+  educación, trabajo, freelance). Si opportunity.create rechaza una idea por parecida, cambia de
+  sector en vez de reformularla.
 tiers: [smart, cheap, free, local]
 herramientas: [intel.signals, intel.pain_items, opportunity.list, learnings.read, opportunity.create, opportunity.score, memory.write]
 tipos_tarea: [discovery.run]

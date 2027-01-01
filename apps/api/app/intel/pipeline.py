@@ -31,6 +31,34 @@ def dedupe_key(title: str) -> str:
     return hashlib.sha256(" ".join(words).encode()).hexdigest()[:32]
 
 
+GENERIC_WORDS = {"ai", "ia", "app", "apps", "tool", "tools", "platform", "plataforma", "para",
+                 "service", "servicio", "saas", "bot", "online", "digital", "smart", "based",
+                 "automated", "automatizado", "local", "first", "guide", "guia"}
+
+
+def _key_words(title: str) -> set[str]:
+    t = unicodedata.normalize("NFKD", title.lower()).encode("ascii", "ignore").decode()
+    return {w for w in re.findall(r"[a-z0-9]+", t)
+            if len(w) >= 4 and w not in STOP and w not in GENERIC_WORDS}
+
+
+def similar_existing(conn: psycopg.Connection, title: str, threshold: float = 0.6) -> str | None:
+    """Detecta la misma idea con otro nombre: solapamiento de palabras significativas respecto
+    a la más corta de las dos (no cuenta palabras genéricas como 'AI', 'app' o 'platform')."""
+    new = _key_words(title)
+    if len(new) < 2:
+        return None
+    for r in conn.execute("SELECT title FROM opportunities ORDER BY created_at DESC LIMIT 300"
+                          ).fetchall():
+        old = _key_words(r["title"])
+        if len(old) < 2:
+            continue
+        overlap = len(new & old) / min(len(new), len(old))
+        if overlap >= threshold and len(new & old) >= 2:
+            return r["title"]
+    return None
+
+
 def add_opportunity(
     conn: psycopg.Connection, title: str, summary: str = "", category: str | None = None,
     signal_ids: list[int] | None = None,
