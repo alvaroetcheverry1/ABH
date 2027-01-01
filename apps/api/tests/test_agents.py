@@ -229,6 +229,7 @@ def test_opportunity_score_tool_validates_input(conn):
 
 def test_pain_items_tool_only_reads_pain_sources(conn):
     from app.intel.connectors import Item
+    from app.tools.registry import BUILTIN
     from app.intel.ingest import ingest_items
 
     conn.execute("INSERT INTO sources (id, kind, reliability, config) VALUES "

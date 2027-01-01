@@ -152,5 +152,7 @@ def test_pain_sources_are_separated_from_trends(conn):
     pain = conn.execute("SELECT topic, evidence FROM signals WHERE kind='pain' "
                         "AND created_at::date=now()::date").fetchall()
     assert any(p["topic"] == "invoicing software" or "freelancers" in p["topic"] for p in pain)
-    assert all(set(p["evidence"]["sources"]) <= {"p1", "p2"} for p in pain)
-    assert all(not set(t["sources"]) & {"p1", "p2"} for t in trends)
+    pain_sources = {r["id"] for r in conn.execute(
+        "SELECT id FROM sources WHERE config->>'signal_kind'='pain'").fetchall()}
+    assert all(set(p["evidence"]["sources"]) <= pain_sources for p in pain)
+    assert all(not set(t["sources"]) & pain_sources for t in trends)  # dolor nunca en tendencias
