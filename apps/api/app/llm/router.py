@@ -42,6 +42,7 @@ class LLMResult:
     tokens_in: int
     tokens_out: int
     latency_ms: int
+    truncated: bool = False  # la respuesta se cortó por el límite de tokens
 
 
 def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
@@ -187,8 +188,10 @@ class ModelRouter:
             t_out = int(getattr(usage, "completion_tokens", 0) or 0)
             cost = 0.0 if m.get("free", False) else self._paid_cost(resp, m, t_in, t_out)
             text = resp.choices[0].message.content or ""
+            truncated = getattr(resp.choices[0], "finish_reason", None) == "length" or (
+                max_tokens > 0 and t_out >= max_tokens)
             self._record(conn, m["model"], agent_id, task_id, t_in, t_out, cost, latency)
-            return LLMResult(text, m["model"], cost, t_in, t_out, latency)
+            return LLMResult(text, m["model"], cost, t_in, t_out, latency, truncated)
         if blocked:
             raise BudgetExceeded(blocked)
         raise NoModelAvailable(f"Todos los modelos fallaron: {last_error!r}")

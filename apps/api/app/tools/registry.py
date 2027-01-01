@@ -72,6 +72,15 @@ def report_write(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, 
     import re
 
     body = re.sub(r"</?untrusted_data[^>]*>", "", str(args.get("body", "")))
+    if args.get("artifact_id"):  # añadir una sección a un documento existente del mismo agente
+        row = conn.execute(
+            "UPDATE artifacts SET uri = left(coalesce(uri,'') || E'\\n\\n' || %s, 100000), "
+            "version = version + 1 WHERE id=%s AND created_by=%s AND kind='report' "
+            "RETURNING id, length(uri) AS chars",
+            (body, args["artifact_id"], ctx["agent_id"])).fetchone()
+        if row is None:
+            raise ToolError("artifact_id inexistente o de otro agente")
+        return {"artifact_id": str(row["id"]), "chars": row["chars"]}
     row = conn.execute(
         "INSERT INTO artifacts (task_id, kind, title, uri, created_by) "
         "VALUES (%s,'report',%s,%s,%s) RETURNING id",
@@ -414,7 +423,8 @@ BUILTIN: dict[str, Tool] = {
         Tool("memory.write", "escritura_local",
              "Guarda un hecho. args: {content, confidence, source}", memory_write),
         Tool("report.write", "escritura_local",
-             "Guarda un informe. args: {title, body}", report_write),
+             "Guarda un informe. args: {title, body}; para añadir una sección a uno existente "
+             "pasa también artifact_id", report_write),
         Tool("sandbox.run", "escritura_local",
              "Ejecuta Python en un sandbox sin red. args: {code}", sandbox_run,
              untrusted_output=True),

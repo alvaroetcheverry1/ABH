@@ -266,3 +266,61 @@ def test_verified_without_evidence_url_is_downgraded(conn):
         "SELECT dimension, confidence FROM opportunity_scores WHERE opportunity_id=%s", (oid,)).fetchall()}
     assert rows == {"demand": "estimate", "margin": "verified"}
     assert "demand" in out["warning"]
+
+
+class TruncRouter(ScriptedRouter):
+    """Marca como cortadas por longitud las respuestas que contienen CORTADO."""
+
+    def complete(self, conn, messages, tiers, **kw):
+        res = super().complete(conn, messages, tiers, **kw)
+        res.truncated = "CORTADO" in res.text
+        return res
+
+
+def test_truncated_responses_fail_fast(conn, manifests):
+    task_for(conn, "research.generic")
+    r = TruncRouter(['{"action":"tool","tool":"report.write","args":{"body":"CORTADO'] * 10)
+    assert execute_next(conn, r, manifests["research.generic"]) == "failed"  # el intento falla
+    assert len(r.seen) == 2  # no sigue gastando tras el segundo corte
+    assert "por partes" in r.seen[1][-1]["content"]
+    ev = conn.execute("SELECT payload->>'error' AS e FROM events WHERE kind='task.retry' "
+                      "ORDER BY id DESC LIMIT 1").fetchone()
+    assert "cortadas" in ev["e"]
+
+
+def test_task_cost_cap_includes_previous_attempts(conn, manifests):
+    task_for(conn, "research.generic")
+    tid = conn.execute("SELECT id FROM tasks WHERE agent_id='research.generic' AND status='ready' "
+                       "ORDER BY created_at DESC LIMIT 1").fetchone()["id"]
+    conn.execute("INSERT INTO llm_calls (task_id, model, cost_eur) VALUES (%s,'m',5)", (tid,))
+    r = ScriptedRouter([j(action="final", output={"summary": "x", "sources": []})])
+    execute_next(conn, r, manifests["research.generic"])
+    assert r.seen == []  # ni una llamada más: el tope ya estaba superado
+    ev = conn.execute("SELECT payload->>'error' AS e FROM events WHERE task_id=%s AND kind IN "
+                      "('task.retry','task.failed') ORDER BY id DESC LIMIT 1", (tid,)).fetchone()
+    assert "Presupuesto de la tarea agotado" in ev["e"]
+
+
+def test_report_write_appends_sections_only_for_same_agent(conn):
+    from app.tools.registry import BUILTIN
+
+    a = BUILTIN["report.write"].fn(conn, {"title": "Guía", "body": "Parte 1"}, {"agent_id": "w"})
+    out = BUILTIN["report.write"].fn(conn, {"artifact_id": a["artifact_id"], "body": "Parte 2"},
+                                     {"agent_id": "w"})
+    row = conn.execute("SELECT uri, version FROM artifacts WHERE id=%s", (a["artifact_id"],)).fetchone()
+    assert row["uri"] == "Parte 1\n\nParte 2" and row["version"] == 2
+    assert out["chars"] == len(row["uri"])
+    with pytest.raises(ToolError):
+        BUILTIN["report.write"].fn(conn, {"artifact_id": a["artifact_id"], "body": "intruso"},
+                                   {"agent_id": "otro"})
+
+
+def test_router_flags_truncation(conn):
+    from app.llm.router import ModelRouter
+
+    resp = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="x"),
+                                                    finish_reason="length")],
+                           usage=SimpleNamespace(prompt_tokens=1, completion_tokens=50))
+    r = ModelRouter({"usd_to_eur": 1, "tiers": {"f": [{"model": "f/m", "free": True}]}},
+                    lambda **_: resp, lambda _r: 0, 100, env={})
+    assert r.complete(conn, [{"role": "user", "content": "h"}], ["f"], max_tokens=1000).truncated

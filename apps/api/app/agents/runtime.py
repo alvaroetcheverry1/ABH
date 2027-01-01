@@ -80,20 +80,44 @@ def run_task(
         {"role": "user", "content": "Tarea: " + json.dumps(
             {"type": task["type"], "input": task["input"]}, ensure_ascii=False)},
     ]
-    max_steps = manifest.get("limites", {}).get("max_pasos", 10)
+    limits = manifest.get("limites", {})
+    max_steps = limits.get("max_pasos", 10)
+    max_tokens = int(limits.get("max_tokens", 2048))
+    task_cap = float(limits.get("eur_tarea", 0.50))
+    truncations = 0
     seen: dict[str, int] = {}
     used: set[str] = set()  # herramientas ejecutadas con éxito en esta tarea
     must_use = manifest.get("acciones_requeridas", {}).get(task["type"], [])
     ctx = {"agent_id": agent_id, "task_id": task_id, "goal_id": goal_id}
 
     for _ in range(max_steps):
+        spent = float(conn.execute("SELECT COALESCE(SUM(cost_eur),0) AS s FROM llm_calls "
+                                   "WHERE task_id=%s", (task_id,)).fetchone()["s"])
+        if spent >= task_cap:  # incluye intentos anteriores: un error repetido no gasta sin fin
+            return RunResult("failed", error=f"Presupuesto de la tarea agotado ({spent:.2f} € "
+                                             f"de {task_cap:.2f} €)")
+        if checkpoint:  # sigue viva: que no la recupere otro ciclo por lease caducado
+            conn.execute("UPDATE tasks SET lease_until = now() + interval '5 minutes' WHERE id=%s",
+                         (task_id,))
+            conn.commit()
         try:
             res = router.complete(conn, messages, manifest["tiers"], agent_id=agent_id,
-                                  task_id=task_id,
+                                  task_id=task_id, max_tokens=max_tokens,
                                   sensitive=bool((task["input"] or {}).get("sensitive")))
         except (BudgetExceeded, NoModelAvailable) as exc:
             return RunResult("failed", error=f"{type(exc).__name__}: {exc}")
         messages.append({"role": "assistant", "content": res.text})
+        if getattr(res, "truncated", False):
+            truncations += 1
+            if truncations >= 2:
+                return RunResult("failed", error="Respuestas cortadas por longitud dos veces: "
+                                                 "el agente debe escribir por partes")
+            messages.append({"role": "user", "content": (
+                "Tu respuesta se cortó por longitud y el JSON quedó incompleto. Escribe el contenido "
+                "largo por partes: una llamada report.write por sección (la primera sin artifact_id; "
+                "las siguientes con el artifact_id devuelto, para añadir al mismo documento).")})
+            continue
+        truncations = 0
         try:
             action = parse_action(res.text)
         except ValueError as exc:
