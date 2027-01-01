@@ -71,6 +71,9 @@ def test_checkout_requires_files_and_redirects_to_delivery(conn, product, monkey
     monkeypatch.setattr(checkout, "create_payment_link",
                         lambda t, p, e, success_url=None: seen.update(url=success_url) or
                         {"url": "https://buy.stripe.com/x", "live": True})
+    with pytest.raises(ValueError, match="revisión de calidad"):
+        checkout.attach_checkout(conn, exp, "user")  # sin revisión no se vende
+    conn.execute("UPDATE products SET quality_status='approved' WHERE id=%s", (pid,))
     with pytest.raises(ValueError, match="entregables"):
         checkout.attach_checkout(conn, exp, "user")
     BUILTIN["product.build_files"].fn(conn, {"product_id": pid, "format": "pdf"}, {})

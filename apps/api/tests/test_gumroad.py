@@ -21,6 +21,7 @@ def product(conn, tmp_path, monkeypatch):
                                           "opportunity_id": opp}, {})
     BUILTIN["product.build_files"].fn(conn, {"product_id": r["product_id"], "format": "pdf",
                                              "content": GUIDE}, {})
+    conn.execute("UPDATE products SET quality_status='approved' WHERE id=%s", (r["product_id"],))
     return r["product_id"], biz
 
 
@@ -45,6 +46,7 @@ def test_publish_sends_files_and_records(conn, product):
 def test_publish_requires_files(conn, tmp_path, monkeypatch):
     monkeypatch.setattr(landing, "SITES_DIR", tmp_path)
     r = BUILTIN["product.save"].fn(conn, {"title": "Sin archivos", "kind": "guide", "price_eur": 9}, {})
+    conn.execute("UPDATE products SET quality_status='approved' WHERE id=%s", (r["product_id"],))
     with pytest.raises(gr.GumroadError, match="entregables"):
         gr.publish_product(conn, r["product_id"], "user", runner=lambda a: {})
 
@@ -52,7 +54,9 @@ def test_publish_requires_files(conn, tmp_path, monkeypatch):
 def test_agent_publish_needs_human_approval(conn):
     from app import policy
 
-    d = policy.evaluate(conn, agent_id="product.creator", tool_id="gumroad.publish", action="call",
+    conn.execute("INSERT INTO tool_grants (agent_id, tool_id) VALUES ('product.reviewer', "
+                 "'gumroad.publish') ON CONFLICT DO NOTHING")
+    d = policy.evaluate(conn, agent_id="product.reviewer", tool_id="gumroad.publish", action="call",
                         effect=BUILTIN["gumroad.publish"].effect)
     assert d.decision == "needs_approval"
 
@@ -119,3 +123,10 @@ def test_run_hides_token_in_errors(monkeypatch):
     with pytest.raises(gr.GumroadError) as e:
         gr.run(["user"])
     assert "secreto123" not in str(e.value) and "***" in str(e.value)
+
+
+def test_unreviewed_product_cannot_be_sold_on_gumroad(conn, product):
+    pid, _ = product
+    conn.execute("UPDATE products SET quality_status='pending' WHERE id=%s", (pid,))
+    with pytest.raises(gr.GumroadError, match="revisión de calidad"):
+        gr.publish_product(conn, pid, "user", runner=lambda a: {})

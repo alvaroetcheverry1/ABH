@@ -328,6 +328,76 @@ def growth_save_plan(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[s
         raise ToolError(f"plan inválido: {exc}") from exc
 
 
+def market_price_comps(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    """Precios reales de productos comparables en Gumroad (lectura; herramienta oficial)."""
+    from ..gumroad import GumroadError, run
+
+    query = str(args.get("query", "")).strip()[:120]
+    if len(query) < 3:
+        raise ToolError("query demasiado corta")
+    cmd = ["products", "comps", "--query", query, "--currency", "eur"]
+    if args.get("category"):
+        cmd += ["--category", str(args["category"])[:120]]
+    try:
+        data = run(cmd, timeout=60)
+    except GumroadError as exc:
+        raise ToolError(str(exc)) from exc
+    comps = data.get("comps") or {}
+    conn.execute("INSERT INTO memories (scope, scope_id, content, provenance, confidence) VALUES "
+                 "('agent', %s, %s, %s, 'verified')",
+                 (ctx.get("agent_id"), f"Precios Gumroad '{query}': {json.dumps(comps.get('price_cents'))}",
+                  json.dumps({"source": "gumroad comps", "query": query})))
+    return {"query": query, **comps}
+
+
+def product_save_spec(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..editorial import EditorialError, save_spec
+
+    try:
+        return save_spec(conn, args.get("spec") or {}, comps=args.get("comps"),
+                         goal_id=ctx["goal_id"], opportunity_id=args.get("opportunity_id"),
+                         parent_task_id=ctx.get("task_id"))
+    except (EditorialError, TypeError, KeyError, ValueError) as exc:
+        raise ToolError(f"especificación inválida: {exc}") from exc
+
+
+def product_chapter_context(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..editorial import EditorialError, chapter_context
+
+    try:
+        return chapter_context(conn, str(args.get("chapter_id")))
+    except EditorialError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def product_write_chapter(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..editorial import EditorialError, write_chapter
+
+    try:
+        return write_chapter(conn, str(args.get("chapter_id")), str(args.get("body", "")))
+    except EditorialError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def product_full_text(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..editorial import EditorialError, full_text
+
+    try:
+        return full_text(conn, str(args.get("product_id")))
+    except EditorialError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def product_review(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..editorial import EditorialError, apply_review
+
+    try:
+        return apply_review(conn, str(args.get("product_id")), args.get("review") or {},
+                            goal_id=ctx["goal_id"], parent_task_id=ctx.get("task_id"))
+    except (EditorialError, TypeError, KeyError, ValueError) as exc:
+        raise ToolError(f"revisión inválida: {exc}") from exc
+
+
 def _as_text(x: Any) -> str:
     """Modelos pequeños devuelven {'description': ...} en vez de texto: se normaliza."""
     if isinstance(x, dict):
@@ -356,7 +426,19 @@ def product_build_files(conn: psycopg.Connection, args: dict[str, Any], ctx: dic
     folder = delivery_dir(prod["title"], token)
     base = slug_file(prod["title"])
     try:
-        if fmt == "pdf":
+        chapters = conn.execute("SELECT title, body FROM product_chapters WHERE product_id=%s "
+                                "ORDER BY idx", (prod["id"],)).fetchall()
+        if fmt == "pdf" and chapters:
+            from ..product_files import build_book
+
+            if any(not c["body"] for c in chapters):
+                raise ToolError("Hay capítulos sin escribir")
+            spec = prod["spec"] or {}
+            name = f"{base}.pdf"
+            build_book(prod["title"], spec.get("subtitle", ""), spec.get("audience", ""),
+                       [(c["title"], c["body"]) for c in chapters], folder / name,
+                       bool(prod["ai_disclosure"]))
+        elif fmt == "pdf":
             art = conn.execute("SELECT uri FROM artifacts WHERE id = ANY(%s) AND kind='report' "
                                "ORDER BY created_at DESC LIMIT 1",
                                (prod["artifact_ids"] or [],)).fetchone()
@@ -487,6 +569,32 @@ BUILTIN: dict[str, Tool] = {
              "audience, positioning, channels: [{id, priority: alta|media|baja, why, first_action, "
              "success_metric, cost, risks}]}}. Usa ids del catálogo; uno nuevo queda sin verificar.",
              growth_save_plan),
+        Tool("market.price_comps", "lectura",
+             "Distribución real de precios (p25, p50, p75 en céntimos de euro) y ejemplos de "
+             "productos comparables en Gumroad. args: {query, category}", market_price_comps,
+             untrusted_output=True),
+        Tool("product.save_spec", "escritura_local",
+             "Guarda la especificación editorial y crea las tareas de capítulos y revisión. args: "
+             "{opportunity_id, comps (resultado de market.price_comps), spec: {kind: guide|ebook|"
+             "template|course, title, subtitle, locale, audience, promise, price_eur, "
+             "price_rationale, deliverables: [{type: pdf|xlsx, name, purpose}], chapters: "
+             "[{title, brief, target_words (600-2500), must_include: [..]}]}}",
+             product_save_spec),
+        Tool("product.chapter_context", "lectura",
+             "Brief del capítulo, especificación del producto, notas de revisión y resto de "
+             "capítulos. args: {chapter_id}", product_chapter_context),
+        Tool("product.write_chapter", "escritura_local",
+             "Guarda el texto completo del capítulo en markdown (## subapartados, listas numeradas, "
+             "tablas | a | b |, checklists - [ ], recuadros > consejo). args: {chapter_id, body}",
+             product_write_chapter),
+        Tool("product.full_text", "lectura",
+             "Especificación y texto completo de todos los capítulos. args: {product_id}",
+             product_full_text),
+        Tool("product.review", "escritura_local",
+             "Registra la revisión de calidad. args: {product_id, review: {scores: {depth, "
+             "actionability, originality, accuracy, structure, presentation, value_for_price} "
+             "(0-10), verdict: approve|revise|reject, summary, chapter_notes: [{chapter_id, notes}], "
+             "price_eur_recommended}}. Aprobar exige todas >=7 y media >=8.", product_review),
         Tool("landing.publish", "escritura_externa",
              "Publica la landing de un experimento en Cloudflare Pages (requiere aprobación "
              "humana). args: {experiment_id}", landing_publish),

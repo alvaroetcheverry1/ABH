@@ -12,7 +12,8 @@ from .stripe_api import create_payment_link
 
 def attach_checkout(conn: psycopg.Connection, experiment_id: str, actor: str) -> dict:
     exp = conn.execute(
-        "SELECT e.id, e.owner_id, e.landing_spec, p.title, p.price_eur, p.files, p.delivery_token "
+        "SELECT e.id, e.owner_id, e.landing_spec, p.title, p.price_eur, p.files, p.delivery_token, "
+        "p.quality_status "
         "FROM experiments e "
         "JOIN products p ON p.id=e.product_id WHERE e.id=%s", (experiment_id,)).fetchone()
     if exp is None or not exp["landing_spec"]:
@@ -23,6 +24,8 @@ def attach_checkout(conn: psycopg.Connection, experiment_id: str, actor: str) ->
         # Los cobros irían a la cuenta de Stripe del fundador: para otros usuarios hace falta
         # Stripe Connect (cada uno cobra en su cuenta y la comisión se descuenta sola).
         raise ValueError("Cobros para otros usuarios pendientes de Stripe Connect")
+    if exp["quality_status"] != "approved":
+        raise ValueError("El producto no ha superado la revisión de calidad: no se puede vender")
     if not exp["files"] or not exp["delivery_token"]:
         raise ValueError("El producto no tiene archivos entregables: genera primero el PDF o Excel")
     from .deploy import pages_project_for

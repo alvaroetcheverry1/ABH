@@ -70,6 +70,8 @@ def publish_product(conn: psycopg.Connection, product_id: str, actor: str,
         raise GumroadError("La tienda de Gumroad es del fundador: otros usuarios necesitan la suya")
     if p["gumroad_id"]:
         return {"gumroad_id": p["gumroad_id"], "url": p["gumroad_url"], "status": "ya_publicado"}
+    if p["quality_status"] != "approved":
+        raise GumroadError("El producto no ha superado la revisión de calidad: no se puede vender")
     if not p["files"] or not p["delivery_token"]:
         raise GumroadError("El producto no tiene archivos entregables")
     if float(p["price_eur"]) < 1:

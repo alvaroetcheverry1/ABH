@@ -15,17 +15,21 @@ from typing import Any
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
+    KeepTogether,
     ListFlowable,
     ListItem,
     PageBreak,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
+    Table,
+    TableStyle,
 )
 
 from .landing import SITES_DIR, slugify
@@ -88,6 +92,177 @@ def markdown_to_pdf(title: str, body: str, path: Path, ai_note: bool = True) -> 
                             leftMargin=20 * mm, rightMargin=20 * mm, topMargin=18 * mm,
                             bottomMargin=18 * mm)
     doc.build(story)
+
+
+ACCENT = colors.HexColor("#0F766E")
+INK = colors.HexColor("#111827")
+MUTED = colors.HexColor("#6B7280")
+
+
+def _styles() -> dict[str, ParagraphStyle]:
+    ss = getSampleStyleSheet()
+    base = ParagraphStyle("body", parent=ss["BodyText"], fontName="Helvetica", fontSize=10.5,
+                          leading=15.5, textColor=INK, spaceAfter=4)
+    return {
+        "body": base,
+        "cover_title": ParagraphStyle("ct", parent=base, fontName="Helvetica-Bold", fontSize=30,
+                                      leading=36, textColor=INK, spaceAfter=14),
+        "cover_sub": ParagraphStyle("cs", parent=base, fontSize=14, leading=20, textColor=MUTED),
+        "h1": ParagraphStyle("h1", parent=base, fontName="Helvetica-Bold", fontSize=22, leading=27,
+                             textColor=ACCENT, spaceBefore=4, spaceAfter=12),
+        "h2": ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=14, leading=18,
+                             textColor=INK, spaceBefore=12, spaceAfter=6),
+        "h3": ParagraphStyle("h3", parent=base, fontName="Helvetica-Bold", fontSize=11.5,
+                             leading=15, textColor=INK, spaceBefore=8, spaceAfter=4),
+        "toc": ParagraphStyle("toc", parent=base, fontSize=11.5, leading=20),
+        "callout": ParagraphStyle("co", parent=base, textColor=INK, leading=15),
+        "cell": ParagraphStyle("cell", parent=base, fontSize=9, leading=12, spaceAfter=0),
+        "cell_h": ParagraphStyle("cellh", parent=base, fontName="Helvetica-Bold", fontSize=9,
+                                 leading=12, textColor=colors.white, spaceAfter=0),
+    }
+
+
+def _table(rows: list[list[str]], st: dict[str, ParagraphStyle], width: float) -> Table:
+    ncols = max(len(r) for r in rows)
+    data = [[Paragraph(_inline(c), st["cell_h"] if i == 0 else st["cell"])
+             for c in r + [""] * (ncols - len(r))] for i, r in enumerate(rows)]
+    t = Table(data, colWidths=[width / ncols] * ncols, repeatRows=1)
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), ACCENT),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D1D5DB")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F3F4F6")]),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    return t
+
+
+def _callout(text: str, st: dict[str, ParagraphStyle], width: float) -> Table:
+    t = Table([[Paragraph(_inline(text), st["callout"])]], colWidths=[width])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#ECFDF5")),
+        ("LINEBEFORE", (0, 0), (0, -1), 3, ACCENT),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10), ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    return t
+
+
+def _checklist(items: list[tuple[bool, str]], st: dict[str, ParagraphStyle], width: float) -> Table:
+    data = [[Paragraph("<b>x</b>" if done else "", st["cell"]), Paragraph(_inline(t), st["body"])]
+            for done, t in items]
+    t = Table(data, colWidths=[5 * mm, width - 8 * mm])
+    style = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (1, 0), (1, -1), 6),
+             ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
+    for i in range(len(items)):  # una casilla dibujada por fila
+        style += [("BOX", (0, i), (0, i), 0.8, ACCENT), ("ALIGN", (0, i), (0, i), "CENTER")]
+    t.setStyle(TableStyle(style))
+    return t
+
+
+def _body_flowables(md: str, st: dict[str, ParagraphStyle], width: float) -> list[Any]:
+    out: list[Any] = []
+    items: list[Any] = []
+    kind: str | None = None  # bullet | number | check
+    checks: list[tuple[bool, str]] = []
+    table: list[list[str]] = []
+
+    def flush() -> None:
+        nonlocal kind
+        if items:
+            extra = {"bulletFontName": "Helvetica-Bold"} if kind == "number" else {}
+            out.append(ListFlowable(list(items), bulletType="1" if kind == "number" else "bullet",
+                                    leftIndent=16, bulletColor=ACCENT, **extra))
+            items.clear()
+        if checks:
+            out.extend([_checklist(list(checks), st, width), Spacer(1, 2 * mm)])
+            checks.clear()
+        if table:
+            out.extend([Spacer(1, 2 * mm), _table(list(table), st, width), Spacer(1, 3 * mm)])
+            table.clear()
+        kind = None
+
+    def add(k: str, item: Any) -> None:
+        nonlocal kind
+        if kind and kind != k:
+            flush()
+        kind = k
+        if k == "check":
+            checks.append(item)
+        else:
+            items.append(item)
+
+    for raw in md.splitlines():
+        line = raw.rstrip()
+        if re.match(r"^\s*\|.*\|\s*$", line):
+            if kind:
+                flush()
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if not all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+                table.append(cells)
+            continue
+        if table:
+            flush()
+        if not line.strip():
+            flush()
+            continue
+        if m := re.match(r"^#{1,3}\s+(.*)", line):
+            flush()
+            level = len(line) - len(line.lstrip("#"))
+            out.append(Paragraph(_inline(m.group(1)), st["h2" if level <= 2 else "h3"]))
+        elif m := re.match(r"^\s*>\s?(.*)", line):
+            flush()
+            out += [_callout(m.group(1), st, width), Spacer(1, 3 * mm)]
+        elif m := re.match(r"^\s*[-*]\s+\[( |x|X)\]\s+(.*)", line):
+            add("check", (m.group(1).lower() == "x", m.group(2)))
+        elif m := re.match(r"^\s*\d+[.)]\s+(.*)", line):
+            add("number", ListItem(Paragraph(_inline(m.group(1)), st["body"]), leftIndent=16))
+        elif m := re.match(r"^\s*[-*•]\s+(.*)", line):
+            add("bullet", ListItem(Paragraph(_inline(m.group(1)), st["body"]), leftIndent=16))
+        else:
+            flush()
+            out.append(Paragraph(_inline(line), st["body"]))
+    flush()
+    return out
+
+
+def build_book(title: str, subtitle: str, audience: str, chapters: list[tuple[str, str]],
+               path: Path, ai_note: bool = True) -> None:
+    """Libro maquetado: portada, índice, un capítulo por página nueva y números de página."""
+    if not chapters:
+        raise FileError("Sin capítulos")
+    st = _styles()
+    width = A4[0] - 40 * mm
+    story: list[Any] = [Spacer(1, 55 * mm), Paragraph(_inline(title), st["cover_title"])]
+    if subtitle:
+        story.append(Paragraph(_inline(subtitle), st["cover_sub"]))
+    story += [Spacer(1, 10 * mm), Paragraph(f"<b>Para:</b> {_inline(audience)}", st["body"]),
+              PageBreak(), Paragraph("Contenido", st["h1"])]
+    story += [Paragraph(f"{i}.&nbsp;&nbsp;{_inline(t)}", st["toc"]) for i, (t, _) in
+              enumerate(chapters, 1)]
+    for i, (t, body) in enumerate(chapters, 1):
+        story.append(PageBreak())
+        story.append(KeepTogether([Paragraph(f"{i}. {_inline(t)}", st["h1"])]))
+        story += _body_flowables(body, st, width)
+    if ai_note:
+        story += [Spacer(1, 8 * mm), Paragraph(
+            "<i>Parte de este contenido se ha elaborado con ayuda de IA y ha pasado una revisión "
+            "de calidad antes de publicarse.</i>", st["body"])]
+
+    def footer(canvas: Any, doc: Any) -> None:
+        if doc.page == 1:
+            return
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(MUTED)
+        canvas.drawString(20 * mm, 12 * mm, title[:90])
+        canvas.drawRightString(A4[0] - 20 * mm, 12 * mm, str(doc.page))
+        canvas.restoreState()
+
+    doc = SimpleDocTemplate(str(path), pagesize=A4, title=title, author="",
+                            leftMargin=20 * mm, rightMargin=20 * mm, topMargin=20 * mm,
+                            bottomMargin=20 * mm)
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
 
 
 def spec_to_xlsx(spec: dict[str, Any], path: Path) -> None:

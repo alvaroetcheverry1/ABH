@@ -54,6 +54,7 @@ def test_attach_checkout_rebuilds_landing_with_buy_button(conn, tmp_path, monkey
 
     monkeypatch.setattr(product_files, "SITES_DIR", tmp_path)
     pid = conn.execute("SELECT product_id FROM experiments WHERE id=%s", (exp,)).fetchone()["product_id"]
+    conn.execute("UPDATE products SET quality_status='approved' WHERE id=%s", (pid,))
     BUILTIN["product.build_files"].fn(conn, {"product_id": pid, "format": "pdf",
                                              "content": "# Guía\n\n" + "contenido útil " * 60}, {})
     monkeypatch.setattr(checkout, "create_payment_link",

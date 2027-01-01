@@ -332,6 +332,8 @@ def test_approval_resumes_the_same_conversation_and_runs_action_once(conn, manif
     from app.tools import registry
 
     runs = []
+    conn.execute("INSERT INTO tool_grants (agent_id, tool_id) VALUES ('product.creator', "
+                 "'gumroad.publish'), ('product.creator', 'report.write') ON CONFLICT DO NOTHING")
     monkeypatch.setitem(registry.BUILTIN, "gumroad.publish", registry.Tool(
         "gumroad.publish", "escritura_externa", "d",
         lambda c, a, x: runs.append(a) or {"url": "https://gum.co/ok"}))
@@ -365,6 +367,8 @@ def test_rejected_approval_cancels_without_running(conn, manifests, monkeypatch)
     from app.tools import registry
 
     runs = []
+    conn.execute("INSERT INTO tool_grants (agent_id, tool_id) VALUES ('product.creator', "
+                 "'gumroad.publish') ON CONFLICT DO NOTHING")
     monkeypatch.setitem(registry.BUILTIN, "gumroad.publish", registry.Tool(
         "gumroad.publish", "escritura_externa", "d", lambda c, a, x: runs.append(a) or {}))
     g = o.create_goal(conn, "user", "x")
