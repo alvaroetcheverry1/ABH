@@ -32,6 +32,8 @@ CHECKS = {
     "GEMINI_API_KEY": lambda k: get(f"https://generativelanguage.googleapis.com/v1beta/models?key={k}"),
     "OPENROUTER_API_KEY": lambda k: get("https://openrouter.ai/api/v1/auth/key", {"Authorization": f"Bearer {k}"}),
     "GROQ_API_KEY": lambda k: get("https://api.groq.com/openai/v1/models", {"Authorization": f"Bearer {k}"}),
+    "OPENAI_API_KEY": lambda k: get("https://api.openai.com/v1/models", {"Authorization": f"Bearer {k}"}),
+    "ANTHROPIC_API_KEY": lambda k: get("https://api.anthropic.com/v1/models", {"x-api-key": k, "anthropic-version": "2023-06-01"}),
     "GITHUB_TOKEN": lambda k: get("https://api.github.com/rate_limit", {"Authorization": f"Bearer {k}"}),
     "YOUTUBE_API_KEY": lambda k: get(f"https://www.googleapis.com/youtube/v3/videoCategories?part=snippet&regionCode=ES&key={k}"),
 }
