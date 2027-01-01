@@ -52,13 +52,20 @@ def test_pnl_counts_only_verified_revenue_and_ai_costs(conn):
 
 
 def test_owners_are_isolated(conn):
+    """La separación la impone Postgres (RLS) en la conexión de usuario."""
+    from app.db import enter_scope, leave_scope
+
     conn.execute("INSERT INTO owners (id, name) VALUES (%s,'Otro')", (OTHER,))
     mine = mk(conn, name="Mio zzbiz")
     theirs = mk(conn, name="Suyo zzbiz", owner_id=OTHER)
-    assert theirs not in [r["id"] for r in bz.portfolio(conn)]
-    assert mine in [r["id"] for r in bz.portfolio(conn)]
-    with pytest.raises(ValueError):
-        bz.transition(conn, theirs, "validation", actor="user", reason="no es mío")
+    enter_scope(conn, OTHER)
+    try:
+        ids = [r["id"] for r in bz.portfolio(conn)]
+        assert theirs in ids and mine not in ids
+        with pytest.raises(ValueError):  # no ve el negocio del fundador: "inexistente"
+            bz.transition(conn, mine, "validation", actor="user", reason="no es mío")
+    finally:
+        leave_scope(conn)
 
 
 def test_same_idea_can_exist_for_different_owners(conn):

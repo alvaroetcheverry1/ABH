@@ -157,10 +157,20 @@ def execute_next(
         return None
     if checkpoint:
         conn.commit()  # la tarea pasa a 'running' de forma visible antes de empezar
-    result = run_task(conn, router, task, manifest, checkpoint=checkpoint)
-    tid = str(task["id"])
-    if result.status == "done":
-        orchestrator.complete_task(conn, tid, result.output or {})
-    elif result.status == "failed":
-        orchestrator.fail_task(conn, tid, result.error or "error")
+    from ..db import enter_scope, leave_scope
+
+    # El agente trabaja con los permisos del propietario de la tarea: sus herramientas solo ven
+    # datos de ese propietario (RLS), aunque el worker atienda a todos.
+    enter_scope(conn, str(task["owner_id"]))
+    try:
+        result = run_task(conn, router, task, manifest, checkpoint=checkpoint)
+        tid = str(task["id"])
+        if result.status == "done":
+            orchestrator.complete_task(conn, tid, result.output or {})
+        elif result.status == "failed":
+            orchestrator.fail_task(conn, tid, result.error or "error")
+    finally:
+        if conn.info.transaction_status == psycopg.pq.TransactionStatus.INERROR:
+            conn.rollback()
+        leave_scope(conn)
     return result.status

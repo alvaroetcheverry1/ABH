@@ -1,9 +1,10 @@
 from fastapi import FastAPI, HTTPException, Request
 
-from .api import router
+from .api import auth_router, router
 
 app = FastAPI(title="Autonomous Business Ecosystem API", version="0.1.0")
 app.include_router(router)
+app.include_router(auth_router)
 
 
 @app.get("/health")

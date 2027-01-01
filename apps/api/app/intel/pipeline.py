@@ -63,18 +63,19 @@ def add_opportunity(
     conn: psycopg.Connection, title: str, summary: str = "", category: str | None = None,
     signal_ids: list[int] | None = None, owner_id: str | None = None,
 ) -> tuple[str, bool]:
-    from ..owners import FOUNDER_ID
-
-    owner = owner_id or FOUNDER_ID
+    # Sin owner_id explícito lo fija la base de datos (usuario de la sesión o fundador).
     key = dedupe_key(title)
     row = conn.execute(
         "INSERT INTO opportunities (title, summary, category, dedupe_key, signal_ids, owner_id) "
-        "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_id, dedupe_key) DO NOTHING RETURNING id",
-        (title, summary, category, key, signal_ids or [], owner),
+        "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_id, dedupe_key) DO NOTHING "
+        "RETURNING id, owner_id",
+        (title, summary, category, key, signal_ids or [], owner_id),
     ).fetchone()
     if row is None:
-        existing = conn.execute("SELECT id FROM opportunities WHERE dedupe_key=%s AND owner_id=%s",
-                                (key, owner)).fetchone()
+        existing = conn.execute(
+            "SELECT id FROM opportunities WHERE dedupe_key=%s AND owner_id = COALESCE(%s::uuid, "
+            "nullif(current_setting('app.owner_id', true), '')::uuid, "
+            "'00000000-0000-0000-0000-000000000001'::uuid)", (key, owner_id)).fetchone()
         return str(existing["id"]), False
     oid = str(row["id"])
     emit(conn, "opportunity.detected", "intel", opportunity_id=oid, title=title)

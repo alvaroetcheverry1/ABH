@@ -14,6 +14,12 @@ escríbelas tú en el archivo indicado.
 - [ ] **5. Mirar el dashboard** (yo ya lo revisé con un navegador automático y corregí detalles). Dónde: Terminal, `cd "/Users/alvaromola/Autonomous Business Hub " && scripts/dev.sh start`
       y abrir http://127.0.0.1:3000. Dime qué cambiarías (diseño, textos, pantallas).
 
+## Ahora: crear tu contraseña del panel (el panel ya exige iniciar sesión)
+
+- [ ] **P1.** En la Terminal (te pide la contraseña dos veces sin mostrarla; mínimo 12 caracteres):
+      `cd "/Users/alvaromola/Autonomous Business Hub /apps/api" && uv run python -m app.users_cli set-password alvarostrategy@gmail.com`
+      Después entra en http://127.0.0.1:3000 con tu email y esa contraseña. Guárdala en Bitwarden.
+
 ## Urgente: rotar claves que se pegaron en el chat
 
 Las claves de Gemini, OpenRouter y OpenAI se pegaron en la conversación y se consideran expuestas.

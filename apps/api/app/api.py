@@ -10,9 +10,10 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import control, orchestrator, policy
+from . import auth, control, orchestrator, policy
+from .auth import User
 from .config import settings
-from .db import connect
+from .db import connect, connect_as
 from .llm.router import ModelRouter
 
 
@@ -25,6 +26,53 @@ def require_token(x_abe_token: str | None = Header(default=None)) -> None:
 router = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
 
 
+def current_user(x_abe_session: str | None = Header(default=None)) -> User:
+    """Usuario de la sesión (la web reenvía la cookie como cabecera X-ABE-Session)."""
+    with connect() as c:  # las sesiones solo las lee el sistema
+        u = auth.resolve(c, x_abe_session)
+    if u is None:
+        raise HTTPException(status_code=401, detail="Sesión no válida o caducada")
+    return u
+
+
+def require_admin(user: User = Depends(current_user)) -> User:
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Solo el administrador puede hacer esto")
+    return user
+
+
+auth_router = APIRouter(prefix="/auth", dependencies=[Depends(require_token)])
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=3, max_length=200)
+    password: str = Field(min_length=1, max_length=200)
+
+
+@auth_router.post("/login")
+def auth_login(body: LoginIn) -> dict[str, str]:
+    with connect() as c:
+        try:
+            token = auth.login(c, body.email, body.password)
+        except auth.AuthError as exc:
+            c.commit()  # el intento fallido cuenta para el límite
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+    return {"token": token}
+
+
+@auth_router.post("/logout")
+def auth_logout(x_abe_session: str | None = Header(default=None)) -> dict[str, str]:
+    if x_abe_session:
+        with connect() as c:
+            auth.logout(c, x_abe_session)
+    return {"status": "ok"}
+
+
+@auth_router.get("/me")
+def auth_me(user: User = Depends(current_user)) -> dict[str, str | None]:
+    return {"id": user.id, "name": user.name, "email": user.email, "role": user.role}
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
 
@@ -35,8 +83,8 @@ class DecisionIn(BaseModel):
 
 
 @router.get("/overview")
-def overview() -> dict[str, Any]:
-    with connect() as c:
+def overview(user: User = Depends(current_user)) -> dict[str, Any]:
+    with connect_as(user.id, user.role) as c:
         tasks = {r["status"]: r["n"] for r in c.execute(
             "SELECT status, count(*) AS n FROM tasks GROUP BY status").fetchall()}
         pending = c.execute(
@@ -58,19 +106,19 @@ def overview() -> dict[str, Any]:
 
 
 @router.get("/events")
-def events(after: int = 0, limit: int = Query(100, le=500)) -> list[dict[str, Any]]:
-    with connect() as c:
+def events(after: int = 0, limit: int = Query(100, le=500), user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    with connect_as(user.id, user.role) as c:
         return c.execute(
             "SELECT * FROM (SELECT * FROM events WHERE id > %s ORDER BY id DESC LIMIT %s) s "
             "ORDER BY id", (after, limit)).fetchall()
 
 
 @router.get("/events/stream")
-def stream(after: int = 0) -> StreamingResponse:
+def stream(after: int = 0, user: User = Depends(current_user)) -> StreamingResponse:
     def gen() -> Iterator[str]:
         last = after
         while True:
-            with connect() as c:
+            with connect_as(user.id, user.role) as c:
                 rows = c.execute(
                     "SELECT * FROM events WHERE id > %s ORDER BY id LIMIT 200", (last,)
                 ).fetchall()
@@ -86,8 +134,8 @@ def stream(after: int = 0) -> StreamingResponse:
 
 
 @router.get("/tasks")
-def tasks(goal_id: str | None = None, limit: int = Query(100, le=500)) -> list[dict[str, Any]]:
-    with connect() as c:
+def tasks(goal_id: str | None = None, limit: int = Query(100, le=500), user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    with connect_as(user.id, user.role) as c:
         if goal_id:
             return c.execute("SELECT * FROM tasks WHERE goal_id=%s ORDER BY created_at",
                              (goal_id,)).fetchall()
@@ -96,14 +144,14 @@ def tasks(goal_id: str | None = None, limit: int = Query(100, le=500)) -> list[d
 
 
 @router.get("/goals")
-def goals() -> list[dict[str, Any]]:
-    with connect() as c:
+def goals(user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    with connect_as(user.id, user.role) as c:
         return c.execute("SELECT * FROM goals ORDER BY created_at DESC LIMIT 50").fetchall()
 
 
 @router.get("/tasks/{task_id}")
-def task_detail(task_id: str) -> dict[str, Any]:
-    with connect() as c:
+def task_detail(task_id: str, user: User = Depends(current_user)) -> dict[str, Any]:
+    with connect_as(user.id, user.role) as c:
         t = c.execute("SELECT * FROM tasks WHERE id=%s", (task_id,)).fetchone()
         if not t:
             raise HTTPException(404, "Tarea no encontrada")
@@ -114,15 +162,15 @@ def task_detail(task_id: str) -> dict[str, Any]:
 
 
 @router.get("/approvals")
-def approvals(status: str = "pending") -> list[dict[str, Any]]:
-    with connect() as c:
+def approvals(status: str = "pending", user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    with connect_as(user.id, user.role) as c:
         return c.execute("SELECT * FROM approvals WHERE status=%s ORDER BY created_at DESC",
                          (status,)).fetchall()
 
 
 @router.post("/approvals/{approval_id}/decide")
-def decide(approval_id: str, body: DecisionIn) -> dict[str, str]:
-    with connect() as c:
+def decide(approval_id: str, body: DecisionIn, user: User = Depends(current_user)) -> dict[str, str]:
+    with connect_as(user.id, user.role) as c:
         try:
             policy.decide_approval(c, approval_id, body.approve, body.note)
         except ValueError as exc:
@@ -131,21 +179,21 @@ def decide(approval_id: str, body: DecisionIn) -> dict[str, str]:
 
 
 @router.post("/control/pause")
-def pause() -> dict[str, bool]:
+def pause(user: User = Depends(require_admin)) -> dict[str, bool]:
     with connect() as c:
         control.set_paused(c, True)
     return {"paused": True}
 
 
 @router.post("/control/resume")
-def resume() -> dict[str, bool]:
+def resume(user: User = Depends(require_admin)) -> dict[str, bool]:
     with connect() as c:
         control.set_paused(c, False)
     return {"paused": False}
 
 
 @router.post("/agents/{agent_id}/{state}")
-def toggle_agent(agent_id: str, state: str) -> dict[str, Any]:
+def toggle_agent(agent_id: str, state: str, user: User = Depends(require_admin)) -> dict[str, Any]:
     if state not in ("enable", "disable"):
         raise HTTPException(404)
     with connect() as c:
@@ -154,8 +202,8 @@ def toggle_agent(agent_id: str, state: str) -> dict[str, Any]:
 
 
 @router.get("/costs")
-def costs() -> dict[str, Any]:
-    with connect() as c:
+def costs(user: User = Depends(current_user)) -> dict[str, Any]:
+    with connect_as(user.id, user.role) as c:
         by_agent = c.execute(
             "SELECT COALESCE(agent_id,'-') AS agent, count(*) AS calls, sum(cost_eur) AS eur "
             "FROM llm_calls WHERE ts >= date_trunc('month', now()) GROUP BY 1 ORDER BY eur DESC"
@@ -169,23 +217,23 @@ def costs() -> dict[str, Any]:
 
 
 @router.get("/audit")
-def audit(limit: int = Query(100, le=500)) -> list[dict[str, Any]]:
+def audit(limit: int = Query(100, le=500), user: User = Depends(require_admin)) -> list[dict[str, Any]]:
     with connect() as c:
         return c.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT %s", (limit,)).fetchall()
 
 
 @router.get("/memories")
-def memories(limit: int = Query(100, le=500)) -> list[dict[str, Any]]:
-    with connect() as c:
+def memories(limit: int = Query(100, le=500), user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    with connect_as(user.id, user.role) as c:
         return c.execute(
             "SELECT id, scope, scope_id, content, provenance, confidence, created_at "
             "FROM memories ORDER BY created_at DESC LIMIT %s", (limit,)).fetchall()
 
 
 @router.post("/chat")
-def chat(body: ChatIn) -> dict[str, str]:
+def chat(body: ChatIn, user: User = Depends(current_user)) -> dict[str, str]:
     """Mensaje al CEO: crea un objetivo y una tarea de planificación asignada al CEO."""
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         gid = orchestrator.create_goal(c, "user", body.message)
         tid, _ = orchestrator.create_task(
             c, gid, "ceo.plan", {"message": body.message}, agent_id="ceo")
@@ -193,8 +241,8 @@ def chat(body: ChatIn) -> dict[str, str]:
 
 
 @router.get("/intel/overview")
-def intel_overview() -> dict[str, Any]:
-    with connect() as c:
+def intel_overview(user: User = Depends(current_user)) -> dict[str, Any]:
+    with connect_as(user.id, user.role) as c:
         sources = c.execute(
             "SELECT s.id, s.kind, s.enabled, s.reliability, s.last_run_at, s.last_status,"
             " s.frequency_minutes, (SELECT count(*) FROM raw_items r WHERE r.source_id=s.id) AS items"
@@ -222,8 +270,8 @@ def intel_overview() -> dict[str, Any]:
 
 
 @router.get("/intel/opportunities/{opp_id}")
-def opportunity_report(opp_id: str) -> dict[str, Any]:
-    with connect() as c:
+def opportunity_report(opp_id: str, user: User = Depends(current_user)) -> dict[str, Any]:
+    with connect_as(user.id, user.role) as c:
         o = c.execute("SELECT * FROM opportunities WHERE id=%s", (opp_id,)).fetchone()
         if not o:
             raise HTTPException(404, "Oportunidad no encontrada")
@@ -243,10 +291,10 @@ class OppDecision(BaseModel):
 
 
 @router.post("/intel/opportunities/{opp_id}/transition")
-def opportunity_transition(opp_id: str, body: OppDecision) -> dict[str, str]:
+def opportunity_transition(opp_id: str, body: OppDecision, user: User = Depends(current_user)) -> dict[str, str]:
     from .intel.pipeline import transition
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         try:
             transition(c, opp_id, body.status, actor="user", reason=body.reason)
         except (ValueError, KeyError) as exc:
@@ -266,8 +314,8 @@ class MetricIn(BaseModel):
 
 
 @router.get("/experiments")
-def experiments() -> list[dict[str, Any]]:
-    with connect() as c:
+def experiments(user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    with connect_as(user.id, user.role) as c:
         return c.execute(
             "SELECT e.*, o.title AS opportunity_title, "
             " (SELECT json_object_agg(metric, v) FROM (SELECT metric, sum(value) v "
@@ -277,18 +325,18 @@ def experiments() -> list[dict[str, Any]]:
 
 
 @router.post("/experiments")
-def experiment_create(body: ExperimentIn) -> dict[str, str]:
+def experiment_create(body: ExperimentIn, user: User = Depends(current_user)) -> dict[str, str]:
     from .intel.validation import create_experiment
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         return {"experiment_id": create_experiment(c, body.opportunity_id, body.hypothesis)}
 
 
 @router.post("/experiments/{exp_id}/metrics")
-def experiment_metric(exp_id: str, body: MetricIn) -> dict[str, str]:
+def experiment_metric(exp_id: str, body: MetricIn, user: User = Depends(current_user)) -> dict[str, str]:
     from .intel.validation import record_metric
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         try:
             record_metric(c, exp_id, body.metric, body.value, body.verified)
         except Exception as exc:
@@ -297,10 +345,10 @@ def experiment_metric(exp_id: str, body: MetricIn) -> dict[str, str]:
 
 
 @router.post("/experiments/{exp_id}/evaluate")
-def experiment_evaluate(exp_id: str) -> dict[str, Any]:
+def experiment_evaluate(exp_id: str, user: User = Depends(current_user)) -> dict[str, Any]:
     from .intel.validation import evaluate
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         try:
             return evaluate(c, exp_id)
         except ValueError as exc:
@@ -308,16 +356,16 @@ def experiment_evaluate(exp_id: str) -> dict[str, Any]:
 
 
 @router.get("/costs/summary")
-def costs_summary() -> dict[str, Any]:
+def costs_summary(user: User = Depends(current_user)) -> dict[str, Any]:
     from .costs import summary
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         return summary(c)
 
 
 @router.get("/learnings")
-def learnings() -> list[dict[str, Any]]:
-    with connect() as c:
+def learnings(user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    with connect_as(user.id, user.role) as c:
         return c.execute("SELECT id, kind, category, statement, supporting_count, created_at "
                          "FROM learnings ORDER BY (kind='pattern') DESC, created_at DESC "
                          "LIMIT 100").fetchall()
@@ -329,15 +377,15 @@ class ReinvestIn(BaseModel):
 
 
 @router.get("/budget")
-def budget_get() -> dict[str, Any]:
+def budget_get(user: User = Depends(current_user)) -> dict[str, Any]:
     from .budget import effective_cap
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         return effective_cap(c)
 
 
 @router.post("/budget/reinvestment")
-def budget_set(body: ReinvestIn) -> dict[str, Any]:
+def budget_set(body: ReinvestIn, user: User = Depends(require_admin)) -> dict[str, Any]:
     from .budget import effective_cap, set_policy
 
     with connect() as c:
@@ -346,11 +394,11 @@ def budget_set(body: ReinvestIn) -> dict[str, Any]:
 
 
 @router.post("/experiments/{exp_id}/publish")
-def experiment_publish(exp_id: str) -> dict[str, str]:
+def experiment_publish(exp_id: str, user: User = Depends(current_user)) -> dict[str, str]:
     """Publicación iniciada por una persona: el clic es la aprobación."""
     from .deploy import DeployError, publish_experiment
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         try:
             return {"url": publish_experiment(c, exp_id, "user")}
         except DeployError as exc:
@@ -364,15 +412,15 @@ class StrategyIn(BaseModel):
 
 
 @router.get("/strategy")
-def strategy_get() -> dict[str, Any]:
+def strategy_get(user: User = Depends(current_user)) -> dict[str, Any]:
     from .strategy import get_strategy
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         return get_strategy(c)
 
 
 @router.post("/strategy")
-def strategy_set(body: StrategyIn) -> dict[str, Any]:
+def strategy_set(body: StrategyIn, user: User = Depends(require_admin)) -> dict[str, Any]:
     from .strategy import get_strategy, set_strategy
 
     with connect() as c:
@@ -402,13 +450,12 @@ class InstructionIn(BaseModel):
 
 
 @router.get("/portfolio")
-def portfolio_overview() -> dict[str, Any]:
+def portfolio_overview(user: User = Depends(current_user)) -> dict[str, Any]:
     from .businesses import portfolio
     from .costs import summary
-    from .owners import current_owner
 
-    owner = current_owner()
-    with connect() as c:
+    owner = user.id
+    with connect_as(user.id, user.role) as c:
         biz = portfolio(c, owner)
         active = [b for b in biz if b["status"] in ("operating", "optimizing", "scaling")]
         building = [b for b in biz if b["status"] in
@@ -449,23 +496,21 @@ def portfolio_overview() -> dict[str, Any]:
 
 
 @router.post("/businesses")
-def business_create(body: BusinessIn) -> dict[str, str]:
+def business_create(body: BusinessIn, user: User = Depends(current_user)) -> dict[str, str]:
     from .businesses import create_business
-    from .owners import current_owner
 
-    with connect() as c:
-        return {"id": create_business(c, actor="user", owner_id=current_owner(),
+    with connect_as(user.id, user.role) as c:
+        return {"id": create_business(c, actor="user", owner_id=user.id,
                                       **body.model_dump())}
 
 
 @router.get("/businesses/{bid}")
-def business_detail(bid: str) -> dict[str, Any]:
+def business_detail(bid: str, user: User = Depends(current_user)) -> dict[str, Any]:
     from .businesses import pnl
-    from .owners import current_owner
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         b = c.execute("SELECT * FROM businesses WHERE id=%s AND owner_id=%s",
-                      (bid, current_owner())).fetchone()
+                      (bid, user.id)).fetchone()
         if not b:
             raise HTTPException(404, "Negocio no encontrado")
         return {
@@ -487,30 +532,33 @@ def business_detail(bid: str) -> dict[str, Any]:
 
 
 @router.post("/businesses/{bid}/transition")
-def business_transition(bid: str, body: TransitionIn) -> dict[str, str]:
+def business_transition(bid: str, body: TransitionIn, user: User = Depends(current_user)) -> dict[str, str]:
     from .businesses import transition
-    from .owners import current_owner
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         try:
             transition(c, bid, body.status, actor="user", reason=body.reason,
-                       owner_id=current_owner())
+                       owner_id=user.id)
         except (ValueError, KeyError) as exc:
             raise HTTPException(409, str(exc)) from exc
     return {"status": body.status}
 
 
 @router.post("/businesses/{bid}/instruct")
-def business_instruct(bid: str, body: InstructionIn) -> dict[str, str]:
+def business_instruct(bid: str, body: InstructionIn, user: User = Depends(current_user)) -> dict[str, str]:
     """Instrucción del usuario al CEO sobre un negocio concreto."""
-    from .owners import current_owner
 
-    with connect() as c:
+    with connect_as(user.id, user.role) as c:
         if not c.execute("SELECT 1 FROM businesses WHERE id=%s AND owner_id=%s",
-                         (bid, current_owner())).fetchone():
+                         (bid, user.id)).fetchone():
             raise HTTPException(404, "Negocio no encontrado")
         gid = orchestrator.create_goal(c, "user", body.message, business_id=bid)
         tid, _ = orchestrator.create_task(c, gid, "ceo.plan",
                                           {"message": body.message, "business_id": bid},
                                           agent_id="ceo")
     return {"goal_id": gid, "task_id": tid}
+
+
+@router.get("/me")
+def me(user: User = Depends(current_user)) -> dict[str, str | None]:
+    return {"id": user.id, "name": user.name, "email": user.email, "role": user.role}

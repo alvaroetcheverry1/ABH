@@ -6,6 +6,10 @@ export async function post<T = unknown>(path: string, body?: unknown): Promise<T
     method: "POST",
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (r.status === 401) {
+    window.location.replace("/login");
+    throw new Error("Sesión caducada");
+  }
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
   return r.json();
 }
@@ -20,6 +24,10 @@ export function useApi<T>(path: string | null, intervalMs = 3000) {
     if (!path) return;
     try {
       const r = await fetch(`/api/${path}`, { cache: "no-store" });
+      if (r.status === 401) {
+        window.location.replace("/login");
+        return;
+      }
       if (!r.ok) throw new Error(`${r.status}`);
       const json = (await r.json()) as T;
       setState({ path, data: json });

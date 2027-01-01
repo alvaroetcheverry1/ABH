@@ -38,22 +38,22 @@ def write_audit(
     rule_id: str | None = None,
     input_: Any = None,
     output: Any = None,
-) -> int:
+) -> None:
     conn.execute("SELECT pg_advisory_xact_lock(7001)")  # serializa la cadena
-    last = conn.execute("SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
-    prev = last["hash"] if last else None
+    # Función SECURITY DEFINER: la cadena continúa aunque RLS oculte la tabla al usuario
+    prev = conn.execute("SELECT audit_last_hash() AS h").fetchone()["h"]
     fields = {
         "actor": actor, "tool": tool, "action": action, "decision": decision,
         "rule_id": rule_id, "input": redact(input_), "output": redact(output),
     }
-    row = conn.execute(
+    # Sin RETURNING: un usuario puede escribir en la auditoría pero no leerla (RLS).
+    conn.execute(
         "INSERT INTO audit_log (actor, tool, action, decision, rule_id, input_redacted,"
-        " output_redacted, prev_hash, hash) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        " output_redacted, prev_hash, hash) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (actor, tool, action, decision, rule_id,
          json.dumps(fields["input"], default=str), json.dumps(fields["output"], default=str),
          prev, _digest(prev, fields)),
-    ).fetchone()
-    return int(row["id"])
+    )
 
 
 def verify_chain(conn: psycopg.Connection) -> bool:

@@ -8,9 +8,10 @@ async function proxy(req: NextRequest, ctx: RouteContext<"/api/[...path]">) {
   const { path } = await ctx.params;
   const url = `${API}/api/${path.join("/")}${req.nextUrl.search}`;
   const hasBody = !["GET", "HEAD"].includes(req.method);
+  const session = req.cookies.get("abe_session")?.value ?? "";
   const upstream = await fetch(url, {
     method: req.method,
-    headers: { "X-ABE-Token": TOKEN, "Content-Type": "application/json" },
+    headers: { "X-ABE-Token": TOKEN, "X-ABE-Session": session, "Content-Type": "application/json" },
     body: hasBody ? await req.text() : undefined,
     cache: "no-store",
     signal: req.signal,

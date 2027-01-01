@@ -12,7 +12,6 @@ import psycopg
 
 from .audit import write_audit
 from .events import emit
-from .owners import FOUNDER_ID
 
 STATUSES = ["research", "validation", "development", "ready_to_launch", "operating",
             "optimizing", "scaling", "paused", "closed"]
@@ -33,7 +32,7 @@ HUMAN_ONLY = {"operating", "scaling"}
 
 def record_decision(conn: psycopg.Connection, *, actor: str, decision: str, rationale: str,
                     business_id: str | None = None, opportunity_id: str | None = None,
-                    evidence: dict | None = None, owner_id: str = FOUNDER_ID) -> None:
+                    evidence: dict | None = None, owner_id: str | None = None) -> None:
     if len(rationale.strip()) < 5:
         raise ValueError("Toda decisión necesita un motivo")
     conn.execute(
@@ -44,7 +43,7 @@ def record_decision(conn: psycopg.Connection, *, actor: str, decision: str, rati
 
 
 def create_business(
-    conn: psycopg.Connection, *, name: str, actor: str, owner_id: str = FOUNDER_ID,
+    conn: psycopg.Connection, *, name: str, actor: str, owner_id: str | None = None,
     opportunity_id: str | None = None, description: str = "", business_model: str | None = None,
     sector: str | None = None, budget_eur: float = 0, status: str = "research",
     objectives: list[str] | None = None,
@@ -56,28 +55,29 @@ def create_business(
     row = conn.execute(
         "INSERT INTO businesses (owner_id, opportunity_id, name, description, business_model,"
         " sector, status, budget_eur, objectives) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-        "ON CONFLICT (owner_id, opportunity_id) DO NOTHING RETURNING id",
+        "ON CONFLICT (owner_id, opportunity_id) DO NOTHING RETURNING id, owner_id",
         (owner_id, opportunity_id, name.strip()[:120], description[:4000], business_model,
          sector, status, budget_eur, json.dumps(objectives or []))).fetchone()
     if row is None:
-        existing = conn.execute("SELECT id FROM businesses WHERE owner_id=%s AND opportunity_id=%s",
-                                (owner_id, opportunity_id)).fetchone()
+        existing = conn.execute("SELECT id FROM businesses WHERE opportunity_id=%s",
+                                (opportunity_id,)).fetchone()
         return str(existing["id"])
     bid = str(row["id"])
-    if opportunity_id:  # los productos y experimentos de la oportunidad pasan al negocio
+    if opportunity_id:  # los productos de la oportunidad pasan al negocio
         conn.execute("UPDATE products SET business_id=%s WHERE opportunity_id=%s AND owner_id=%s",
-                     (bid, opportunity_id, owner_id))
+                     (bid, opportunity_id, row["owner_id"]))
     record_decision(conn, actor=actor, decision="create_business", business_id=bid,
-                    opportunity_id=opportunity_id, owner_id=owner_id,
+                    opportunity_id=opportunity_id,
                     rationale=f"Negocio creado en estado '{status}'")
     emit(conn, "business.created", actor, business_id=bid, name=name)
     return bid
 
 
 def transition(conn: psycopg.Connection, business_id: str, new_status: str, *, actor: str,
-               reason: str, owner_id: str = FOUNDER_ID) -> None:
-    row = conn.execute("SELECT status FROM businesses WHERE id=%s AND owner_id=%s FOR UPDATE",
-                       (business_id, owner_id)).fetchone()
+               reason: str, owner_id: str | None = None) -> None:
+    """owner_id opcional: con conexión de usuario RLS ya filtra; con la del sistema, limita."""
+    row = conn.execute("SELECT status FROM businesses WHERE id=%s AND (%s::uuid IS NULL OR "
+                       "owner_id=%s::uuid) FOR UPDATE", (business_id, owner_id, owner_id)).fetchone()
     if row is None:
         raise ValueError("Negocio inexistente")
     if new_status not in TRANSITIONS[row["status"]]:
@@ -87,7 +87,7 @@ def transition(conn: psycopg.Connection, business_id: str, new_status: str, *, a
     conn.execute("UPDATE businesses SET status=%s, updated_at=now(), closed_reason=%s WHERE id=%s",
                  (new_status, reason if new_status == "closed" else None, business_id))
     record_decision(conn, actor=actor, decision=f"status:{row['status']}->{new_status}",
-                    rationale=reason, business_id=business_id, owner_id=owner_id)
+                    rationale=reason, business_id=business_id)
     write_audit(conn, actor=actor, tool="business", action="transition", decision="allowed",
                 input_={"business_id": business_id, "to": new_status})
     emit(conn, "business.transition", actor, business_id=business_id, frm=row["status"],
@@ -112,11 +112,11 @@ def pnl(conn: psycopg.Connection, business_id: str) -> dict[str, float]:
             "profit_eur": round(revenue - costs, 2)}
 
 
-def portfolio(conn: psycopg.Connection, owner_id: str = FOUNDER_ID) -> list[dict[str, Any]]:
+def portfolio(conn: psycopg.Connection, owner_id: str | None = None) -> list[dict[str, Any]]:
     rows = conn.execute(
         "SELECT id::text AS id, name, status, sector, business_model, budget_eur, created_at, "
-        "updated_at FROM businesses WHERE owner_id=%s ORDER BY (status='closed'), updated_at DESC",
-        (owner_id,)).fetchall()
+        "updated_at FROM businesses WHERE (%s::uuid IS NULL OR owner_id=%s::uuid) "
+        "ORDER BY (status='closed'), updated_at DESC", (owner_id, owner_id)).fetchall()
     for r in rows:
         r.update(pnl(conn, r["id"]))
     return rows

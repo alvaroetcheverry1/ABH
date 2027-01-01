@@ -12,10 +12,16 @@ from .stripe_api import create_payment_link
 
 def attach_checkout(conn: psycopg.Connection, experiment_id: str, actor: str) -> dict:
     exp = conn.execute(
-        "SELECT e.id, e.landing_spec, p.title, p.price_eur FROM experiments e "
+        "SELECT e.id, e.owner_id, e.landing_spec, p.title, p.price_eur FROM experiments e "
         "JOIN products p ON p.id=e.product_id WHERE e.id=%s", (experiment_id,)).fetchone()
     if exp is None or not exp["landing_spec"]:
         raise ValueError("Experimento sin producto o sin landing")
+    from .owners import FOUNDER_ID
+
+    if str(exp["owner_id"]) != FOUNDER_ID:
+        # Los cobros irían a la cuenta de Stripe del fundador: para otros usuarios hace falta
+        # Stripe Connect (cada uno cobra en su cuenta y la comisión se descuenta sola).
+        raise ValueError("Cobros para otros usuarios pendientes de Stripe Connect")
     link = create_payment_link(exp["title"], float(exp["price_eur"]), experiment_id)
     spec = ld.LandingSpec(**{**exp["landing_spec"], "checkout_url": link["url"],
                              "cta_label": exp["landing_spec"].get("cta_label") or "Get it now",

@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { post, useApi } from "@/lib/api";
 
 type Overview = { paused: boolean; pending_approvals: number };
+type Me = { name: string; role: string };
 
 const MAIN = [
   ["/", "Cartera"],
@@ -21,9 +22,16 @@ const SYSTEM = [
 
 export default function Nav() {
   const path = usePathname();
-  const { data, reload } = useApi<Overview>("overview", 3000);
+  const onLogin = path === "/login";
+  const { data, reload } = useApi<Overview>(onLogin ? null : "overview", 3000);
+  const { data: me } = useApi<Me>(onLogin ? null : "me", 60000);
   const isActive = (href: string) =>
     href === "/" ? path === "/" || path.startsWith("/negocios") : path.startsWith(href);
+  const logout = async () => {
+    await fetch("/session/logout", { method: "POST" });
+    window.location.replace("/login");
+  };
+  if (onLogin) return null;
   const toggle = async () => {
     await post(data?.paused ? "control/resume" : "control/pause");
     reload();
@@ -50,10 +58,14 @@ export default function Nav() {
             </Link>
           ))}
         </nav>
-        <button onClick={toggle}
-          className={`ml-auto rounded border px-3 py-1.5 font-mono text-xs ${data?.paused ? "border-emerald-600 text-emerald-400 hover:bg-emerald-950" : "border-red-700 text-red-400 hover:bg-red-950"}`}>
+        <span className="ml-auto text-xs text-zinc-500">
+          {me?.name}{me?.role === "admin" ? " · admin" : ""}
+          <button onClick={logout} className="ml-3 text-zinc-400 hover:text-white">Salir</button>
+        </span>
+        {me?.role === "admin" && <button onClick={toggle}
+          className={`rounded border px-3 py-1.5 font-mono text-xs ${data?.paused ? "border-emerald-600 text-emerald-400 hover:bg-emerald-950" : "border-red-700 text-red-400 hover:bg-red-950"}`}>
           {data?.paused ? "REANUDAR TODO" : "PAUSAR TODO"}
-        </button>
+        </button>}
       </div>
       {data?.paused && (
         <div className="bg-red-950 py-1 text-center font-mono text-xs text-red-300">

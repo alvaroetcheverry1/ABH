@@ -64,6 +64,13 @@ ROOT_PAGE = ("<!doctype html><meta charset=utf-8><meta name=robots content=noind
              "<title>.</title>")
 
 
+def pages_project_for(owner_id: str) -> str:
+    from .owners import FOUNDER_ID
+
+    base = settings.cloudflare_pages_project
+    return base if owner_id == FOUNDER_ID else f"{base}-{owner_id.replace('-', '')[:10]}"
+
+
 def publish_experiment(conn, experiment_id: str, actor: str) -> str:
     """Publica la landing de un experimento junto con las ya publicadas. Acción condicionada:
     el llamador debe haber obtenido aprobación humana (clic del usuario o aprobación consumida)."""
@@ -73,8 +80,8 @@ def publish_experiment(conn, experiment_id: str, actor: str) -> str:
     from .events import emit
     from .landing import SITES_DIR
 
-    exp = conn.execute("SELECT id, landing_path, checkout_url, checkout_live FROM experiments "
-                       "WHERE id=%s", (experiment_id,)).fetchone()
+    exp = conn.execute("SELECT id, owner_id, landing_path, checkout_url, checkout_live "
+                       "FROM experiments WHERE id=%s", (experiment_id,)).fetchone()
     if exp is None or not exp["landing_path"]:
         raise DeployError("Experimento sin landing")
     if exp["checkout_url"] and not exp["checkout_live"]:
@@ -83,10 +90,11 @@ def publish_experiment(conn, experiment_id: str, actor: str) -> str:
     src = Path(exp["landing_path"]).resolve().parent
     if SITES_DIR.resolve() not in src.parents:  # evita rutas fuera de sites/
         raise DeployError("Ruta de landing no permitida")
-    project = settings.cloudflare_pages_project
+    project = pages_project_for(str(exp["owner_id"]))
+    # Cada propietario tiene su proyecto: publicar nunca retira landings de otros usuarios.
     others = conn.execute(
-        "SELECT landing_path FROM experiments WHERE published_at IS NOT NULL AND id<>%s",
-        (experiment_id,)).fetchall()
+        "SELECT landing_path FROM experiments WHERE published_at IS NOT NULL AND id<>%s "
+        "AND owner_id=%s", (experiment_id, exp["owner_id"])).fetchall()
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
         (stage / "index.html").write_text(ROOT_PAGE)
