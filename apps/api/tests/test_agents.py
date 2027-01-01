@@ -251,3 +251,18 @@ def test_opportunity_list_tool_returns_existing_titles(conn):
     add_opportunity(conn, "Idea existente zzlista")
     titles = [r["title"] for r in BUILTIN["opportunity.list"].fn(conn, {}, {})]
     assert "Idea existente zzlista" in titles
+
+
+def test_verified_without_evidence_url_is_downgraded(conn):
+    from app.intel.pipeline import add_opportunity
+    from app.tools.registry import BUILTIN
+
+    oid, _ = add_opportunity(conn, "Idea verificacion zzver")
+    out = BUILTIN["opportunity.score"].fn(conn, {"opportunity_id": oid, "dimensions": {
+        "demand": {"value": 80, "confidence": "verified", "evidence": ["me lo parece"]},
+        "margin": {"value": 70, "confidence": "verified", "evidence": ["https://ejemplo.com/dato"]}}},
+        {})
+    rows = {r["dimension"]: r["confidence"] for r in conn.execute(
+        "SELECT dimension, confidence FROM opportunity_scores WHERE opportunity_id=%s", (oid,)).fetchall()}
+    assert rows == {"demand": "estimate", "margin": "verified"}
+    assert "demand" in out["warning"]

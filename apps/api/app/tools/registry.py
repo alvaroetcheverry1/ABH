@@ -191,14 +191,25 @@ def opportunity_score(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[
     from ..intel.pipeline import apply_scores
     from ..intel.scoring import Dim
 
+    downgraded = []
     try:
-        dims = {k: Dim(float(v["value"]), v["confidence"], list(v.get("evidence", [])))
-                for k, v in args["dimensions"].items()}
+        dims = {}
+        for k, v in args["dimensions"].items():
+            evidence = [str(e) for e in v.get("evidence", []) if str(e).startswith("http")]
+            conf = v["confidence"]
+            if conf == "verified" and not evidence:
+                conf = "estimate"  # 'verificado' sin un enlace que lo demuestre no es verificado
+                downgraded.append(k)
+            dims[k] = Dim(float(v["value"]), conf, evidence)
         res = apply_scores(conn, str(args["opportunity_id"]), dims)
     except (KeyError, TypeError, AttributeError, ValueError) as exc:
         raise ToolError(f"dimensions inválido: {exc}") from exc
-    return {"score": res.score, "confidence": res.confidence, "rank_value": res.rank_value,
-            "rejected": res.rejected}
+    out = {"score": res.score, "confidence": res.confidence, "rank_value": res.rank_value,
+           "rejected": res.rejected}
+    if downgraded:
+        out["warning"] = (f"Rebajadas a 'estimate' por no aportar enlace de evidencia: {downgraded}. "
+                          "Para marcar 'verified' incluye en evidence la URL de la fuente.")
+    return out
 
 
 def product_save(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
