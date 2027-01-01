@@ -196,6 +196,16 @@ def landing_publish(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[st
         raise ToolError(str(exc)) from exc
 
 
+def checkout_create_link(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..checkout import attach_checkout
+    from ..stripe_api import StripeError
+
+    try:
+        return attach_checkout(conn, str(args.get("experiment_id")), ctx["agent_id"])
+    except (StripeError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def _as_text(x: Any) -> str:
     """Modelos pequeños devuelven {'description': ...} en vez de texto: se normaliza."""
     if isinstance(x, dict):
@@ -225,12 +235,15 @@ def landing_build(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str,
         path = build(spec)
     except (LandingError, TypeError, ValueError) as exc:
         raise ToolError(f"landing inválida: {exc}") from exc
+    import dataclasses
+
+    spec_json = dataclasses.asdict(spec)
     exp_id = None
     if prod["opportunity_id"]:
         exp_id = create_experiment(conn, str(prod["opportunity_id"]),
                                    f"Hay demanda de pago para: {prod['title']}")
-        conn.execute("UPDATE experiments SET product_id=%s, landing_path=%s WHERE id=%s",
-                     (prod["id"], str(path), exp_id))
+        conn.execute("UPDATE experiments SET product_id=%s, landing_path=%s, landing_spec=%s "
+                     "WHERE id=%s", (prod["id"], str(path), json.dumps(spec_json), exp_id))
     return {"landing_path": str(path), "experiment_id": exp_id}
 
 
@@ -267,6 +280,9 @@ BUILTIN: dict[str, Tool] = {
         Tool("landing.build", "escritura_local",
              "Genera una landing de prueba y un experimento. args: {product_id, headline, "
              "subheadline, benefits[2-8], cta_label, faq[[pregunta,respuesta]]}", landing_build),
+        Tool("checkout.create_link", "escritura_externa",
+             "Crea un enlace de pago de Stripe para un experimento y regenera su landing "
+             "(requiere aprobación humana). args: {experiment_id}", checkout_create_link),
         Tool("landing.publish", "escritura_externa",
              "Publica la landing de un experimento en Cloudflare Pages (requiere aprobación "
              "humana). args: {experiment_id}", landing_publish),

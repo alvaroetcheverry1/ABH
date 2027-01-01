@@ -73,10 +73,13 @@ def publish_experiment(conn, experiment_id: str, actor: str) -> str:
     from .events import emit
     from .landing import SITES_DIR
 
-    exp = conn.execute("SELECT id, landing_path FROM experiments WHERE id=%s",
-                       (experiment_id,)).fetchone()
+    exp = conn.execute("SELECT id, landing_path, checkout_url, checkout_live FROM experiments "
+                       "WHERE id=%s", (experiment_id,)).fetchone()
     if exp is None or not exp["landing_path"]:
         raise DeployError("Experimento sin landing")
+    if exp["checkout_url"] and not exp["checkout_live"]:
+        raise DeployError("El enlace de pago es del modo de PRUEBAS de Stripe: no se publica. "
+                          "Crea el enlace con una clave live para publicar")
     src = Path(exp["landing_path"]).resolve().parent
     if SITES_DIR.resolve() not in src.parents:  # evita rutas fuera de sites/
         raise DeployError("Ruta de landing no permitida")

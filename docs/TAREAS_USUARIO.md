@@ -40,12 +40,13 @@ Las claves de Gemini, OpenRouter y OpenAI se pegaron en la conversación y se co
 
 ## Antes del primer negocio real (Fase 3)
 
-- [ ] **11. Reunión con tu gestor/asesor.** Guion preparado en `docs/BRIEFING_GESTOR.md`. Preguntas resumidas: Preguntas: IVA y OSS para ventas digitales a particulares de la UE
+- [x] **11. Reunión con tu gestor/asesor.** (decidido: no hace falta) Guion preparado en `docs/BRIEFING_GESTOR.md`. Preguntas resumidas: Preguntas: IVA y OSS para ventas digitales a particulares de la UE
       y fuera de la UE; si conviene vender a través de un Merchant of Record (Lemon Squeezy, Paddle);
       si el objeto social de la SL cubre estas actividades; obligaciones RGPD; facturación electrónica.
 - [ ] **12. Dominio** para la SL y email de operaciones (`ops@dominio`). Dónde: Cloudflare Registrar o similar (~10 €/año).
       Después: Cloudflare Email Routing (gratis) para reenviar a tu Gmail.
-- [ ] **13. Cuenta de cobros** (Lemon Squeezy o Paddle) a nombre de la SL, según lo que diga el gestor.
+- [x] **13. Cuenta de cobros** (se usará Stripe, que ya tienes; ver tarea 20)
+- (antes) **13. Cuenta de cobros** (Lemon Squeezy o Paddle) a nombre de la SL, según lo que diga el gestor.
       Requiere tu verificación de identidad. No la creo yo.
 - [ ] **14. Confirmar el primer vertical.** Análisis en `docs/DECISIONES_NEGOCIO.md` (recomendado: plantillas/guías digitales).
 - [ ] **15. Confirmar idioma/mercado inicial** (propuesto: inglés; razones en `docs/DECISIONES_NEGOCIO.md`).
@@ -76,6 +77,19 @@ Las claves de Gemini, OpenRouter y OpenAI se pegaron en la conversación y se co
       "signing secret" largo que guardas en `LEMONSQUEEZY_WEBHOOK_SECRET`. Para que la URL sea
       accesible desde Internet hace falta el VPS o un túnel (lo montamos juntos).
 - Las ventas verificadas alimentan el libro de cuentas, el experimento y el tope de reinversión.
+
+## Stripe (tareas 20 y 21)
+
+- [ ] **20. Clave restringida de Stripe en MODO PRUEBAS** (empieza siempre en pruebas, sin dinero real).
+      Dashboard de Stripe → activa "Modo de prueba/Test mode" → https://dashboard.stripe.com/test/apikeys →
+      **Crear clave restringida** → permisos en **Escritura**: Products, Prices y Payment Links; el resto en
+      "Ninguno". Guárdala con el comando silencioso en `STRIPE_API_KEY` (empieza por `rk_test_`).
+- [ ] **21. Webhook de Stripe** (cuando haya URL pública): Developers → Webhooks → Add endpoint
+      `https://<tu-dominio>/webhooks/stripe`, eventos `checkout.session.completed`,
+      `checkout.session.async_payment_succeeded` y `charge.refunded`. El "signing secret" (`whsec_...`)
+      va en `STRIPE_WEBHOOK_SECRET`. Para probar en local se puede usar la CLI de Stripe (`stripe listen`).
+- Las landings con enlace de modo pruebas **nunca se publican**. Para vender de verdad: clave `rk_live_` y tu
+  aprobación expresa.
 
 ## Mantenimiento
 

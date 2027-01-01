@@ -48,6 +48,7 @@ CHECKS = {
     "GROQ_API_KEY": lambda k: get("https://api.groq.com/openai/v1/models", {"Authorization": f"Bearer {k}"}),
     "OPENAI_API_KEY": lambda k: get("https://api.openai.com/v1/models", {"Authorization": f"Bearer {k}"}),
     "ANTHROPIC_API_KEY": lambda k: get("https://api.anthropic.com/v1/models", {"x-api-key": k, "anthropic-version": "2023-06-01"}),
+    "STRIPE_API_KEY": lambda k: get("https://api.stripe.com/v1/products?limit=1", {"Authorization": f"Bearer {k}"}),
     "GITHUB_TOKEN": lambda k: get("https://api.github.com/rate_limit", {"Authorization": f"Bearer {k}"}),
     "YOUTUBE_API_KEY": lambda k: get(f"https://www.googleapis.com/youtube/v3/videoCategories?part=snippet&regionCode=ES&key={k}"),
 }

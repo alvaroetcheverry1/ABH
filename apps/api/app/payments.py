@@ -109,3 +109,119 @@ def parse_and_handle(conn: psycopg.Connection, secret: str, raw_body: bytes,
     except json.JSONDecodeError as exc:
         raise BadPayload("JSON inválido") from exc
     return handle_event(conn, payload)
+
+
+# ---------------------------------------------------------------------------------------
+# Stripe
+# ---------------------------------------------------------------------------------------
+STRIPE_TOLERANCE_S = 300
+# Comisión estimada (conservadora: tarjetas no europeas). Se concilia con las liquidaciones reales.
+STRIPE_FEE_PCT = 0.0325
+STRIPE_FEE_FIXED_EUR = 0.25
+
+
+def verify_stripe_signature(secret: str, raw_body: bytes, header: str | None,
+                            now: float | None = None) -> None:
+    """Cabecera Stripe-Signature: t=<ts>,v1=<hmac>. HMAC-SHA256 de '<ts>.<cuerpo>'.
+    Rechaza firmas ajenas y mensajes antiguos (protección contra reenvíos)."""
+    import time
+
+    if not secret:
+        raise InvalidSignature("secreto de webhook no configurado")
+    if not header:
+        raise InvalidSignature("falta la firma")
+    parts = [p.split("=", 1) for p in header.split(",") if "=" in p]
+    ts = next((v for k, v in parts if k == "t"), None)
+    sigs = [v for k, v in parts if k == "v1"]
+    if not ts or not ts.isdigit() or not sigs:
+        raise InvalidSignature("cabecera de firma malformada")
+    if abs((now if now is not None else time.time()) - int(ts)) > STRIPE_TOLERANCE_S:
+        raise InvalidSignature("firma caducada")
+    expected = hmac.new(secret.encode(), f"{ts}.".encode() + raw_body, hashlib.sha256).hexdigest()
+    if not any(hmac.compare_digest(expected, s) for s in sigs):
+        raise InvalidSignature("firma inválida")
+
+
+def _stripe_net_eur(obj: dict[str, Any]) -> float | None:
+    """Importe sin impuestos en EUR; None si la moneda no es EUR."""
+    if str(obj.get("currency", "")).lower() != "eur":
+        return None
+    tax = ((obj.get("total_details") or {}).get("amount_tax")) or 0
+    return (int(obj["amount_total"]) - int(tax)) / 100
+
+
+def handle_stripe_event(conn: psycopg.Connection, event: dict[str, Any]) -> dict[str, Any]:
+    try:
+        etype = event["type"]
+        obj = event["data"]["object"]
+    except (KeyError, TypeError) as exc:
+        raise BadPayload("estructura de evento inesperada") from exc
+
+    if etype in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        if obj.get("payment_status") != "paid":
+            return {"status": "ignored", "reason": "pago no confirmado"}
+        amount = _stripe_net_eur(obj)
+        if amount is None:
+            emit(conn, "payment.unsupported_currency", "payments", session=str(obj.get("id")),
+                 currency=obj.get("currency"))
+            return {"status": "ignored", "reason": "moneda no soportada"}
+        exp_id = obj.get("client_reference_id") or (obj.get("metadata") or {}).get("experiment_id")
+        if exp_id and not conn.execute("SELECT 1 FROM experiments WHERE id::text=%s",
+                                       (str(exp_id),)).fetchone():
+            exp_id = None
+        sid = str(obj["id"])
+        row = conn.execute(
+            "INSERT INTO payment_events (provider, event_id, event_name, experiment_id, amount_eur)"
+            " VALUES ('stripe',%s,'paid',%s,%s) ON CONFLICT DO NOTHING RETURNING id",
+            (sid, exp_id, amount)).fetchone()
+        if row is None:
+            return {"status": "duplicate"}
+        src = f"stripe:{sid}"
+        conn.execute("INSERT INTO ledger_entries (kind, amount_eur, source, verified) "
+                     "VALUES ('revenue',%s,%s,true)", (amount, src))
+        fee = round(amount * STRIPE_FEE_PCT + STRIPE_FEE_FIXED_EUR, 4)
+        conn.execute("INSERT INTO ledger_entries (kind, amount_eur, source, verified) "
+                     "VALUES ('fee',%s,%s,true)", (-fee, src + ":fee_estimate"))
+        if exp_id:
+            conn.execute("INSERT INTO experiment_metrics (experiment_id, metric, value, verified) "
+                         "VALUES (%s,'paid_orders',1,true)", (exp_id,))
+            conn.execute("INSERT INTO experiment_metrics (experiment_id, metric, value, verified) "
+                         "VALUES (%s,'revenue_eur',%s,true)", (exp_id, amount))
+        emit(conn, "payment.paid", "payments", provider="stripe", amount_eur=amount,
+             experiment_id=exp_id)
+        return {"status": "recorded", "event": "paid", "amount_eur": amount}
+
+    if etype == "charge.refunded":
+        if str(obj.get("currency", "")).lower() != "eur":
+            return {"status": "ignored", "reason": "moneda no soportada"}
+        cumulative = int(obj.get("amount_refunded", 0))
+        charge = str(obj["id"])
+        prev = conn.execute(
+            "SELECT COALESCE(MAX(split_part(event_id, ':', 2)::bigint), 0) AS m "
+            "FROM payment_events WHERE provider='stripe' AND event_name='refunded' "
+            "AND event_id LIKE %s", (charge + ":%",)).fetchone()["m"]
+        delta = (cumulative - int(prev)) / 100
+        if delta <= 0:
+            return {"status": "duplicate"}
+        row = conn.execute(
+            "INSERT INTO payment_events (provider, event_id, event_name, amount_eur) "
+            "VALUES ('stripe',%s,'refunded',%s) ON CONFLICT DO NOTHING RETURNING id",
+            (f"{charge}:{cumulative}", delta)).fetchone()
+        if row is None:
+            return {"status": "duplicate"}
+        conn.execute("INSERT INTO ledger_entries (kind, amount_eur, source, verified) "
+                     "VALUES ('refund',%s,%s,true)", (-delta, f"stripe:{charge}"))
+        emit(conn, "payment.refunded", "payments", provider="stripe", amount_eur=delta)
+        return {"status": "recorded", "event": "refunded", "amount_eur": delta}
+
+    return {"status": "ignored", "event": etype}
+
+
+def parse_and_handle_stripe(conn: psycopg.Connection, secret: str, raw_body: bytes,
+                            header: str | None) -> dict[str, Any]:
+    verify_stripe_signature(secret, raw_body, header)
+    try:
+        event = json.loads(raw_body)
+    except json.JSONDecodeError as exc:
+        raise BadPayload("JSON inválido") from exc
+    return handle_stripe_event(conn, event)
