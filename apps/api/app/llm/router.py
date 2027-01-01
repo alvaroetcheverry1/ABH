@@ -47,7 +47,8 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
 def _litellm_completion(**kwargs: Any) -> Any:
     import litellm
 
-    return litellm.completion(**kwargs)
+    # Reintentos con espera ante 429/503 (picos de demanda habituales en niveles gratuitos)
+    return litellm.completion(num_retries=1, timeout=45, **kwargs)
 
 
 def _litellm_cost(response: Any) -> float:

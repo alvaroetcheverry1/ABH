@@ -3,10 +3,16 @@
 # Los identificadores siguen el formato de LiteLLM; verifica nombres vigentes al añadir claves.
 usd_to_eur: 0.92
 tiers:
+  # smart: mejor criterio, más lento (~40 s por llamada). free: rápido, para bucles con muchas llamadas.
+  smart:
+    - {model: "gemini/gemini-3.8-flash", free: true, requires_env: GEMINI_API_KEY}
   local:
     - {model: "ollama/qwen2.5:3b", free: true}
   free:
-    # "gemini-flash-latest" es un alias de Google que sigue al Flash vigente (los nombres rotan).
+    # Varios modelos Flash en cadena: si uno está saturado (503) se pasa al siguiente.
+    # Los nombres rotan; "gemini-flash-latest" es el alias de Google para el Flash vigente.
+    - {model: "gemini/gemini-3.1-flash-lite", free: true, requires_env: GEMINI_API_KEY}
+    - {model: "gemini/gemini-2.5-flash", free: true, requires_env: GEMINI_API_KEY}
     - {model: "gemini/gemini-flash-latest", free: true, requires_env: GEMINI_API_KEY}
     # Rutas :free de OpenRouter: 20 peticiones/min y 50/día. La lista rota; verifica el id.
     - {model: "openrouter/openrouter/free", free: true, requires_env: OPENROUTER_API_KEY}

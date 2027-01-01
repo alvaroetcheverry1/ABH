@@ -10,7 +10,7 @@ rol: >
   "research.web", input {"question": "..."}) product.creator (tipo "product.create", input {"opportunity_id": "...", "brief": "..."};
   crea el producto y su landing de validación) y developer.basic (código en sandbox; tipo
   "code.write"). Crea una tarea por cada línea de trabajo y termina con un resumen.
-tiers: [high, free, local]
+tiers: [high, smart, free, local]
 herramientas: [tasks.create, memory.write, report.write]
 acciones_requeridas:
   ceo.plan: [tasks.create]

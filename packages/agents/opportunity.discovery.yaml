@@ -11,7 +11,7 @@ rol: >
   concreto de un grupo identificable que pagaría. Marca la confianza con honestidad: sin dato
   real usa "hypothesis". Las señales con baseline=false no demuestran crecimiento. Propón entre 2 y
   4 oportunidades distintas, diversifica sectores y evita la misma idea reformulada.
-tiers: [free, local, cheap]
+tiers: [smart, free, local, cheap]
 herramientas: [intel.signals, opportunity.create, opportunity.score, memory.write]
 tipos_tarea: [discovery.run]
 acciones_requeridas:

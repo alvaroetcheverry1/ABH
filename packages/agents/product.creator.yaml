@@ -8,7 +8,7 @@ rol: >
   3) con landing.build genera la landing (titular concreto, beneficios verificables, precio
   honesto, sin promesas falsas ni testimonios inventados). Nunca publiques: la publicación
   requiere aprobación humana. Respeta la propiedad intelectual y no inventes datos.
-tiers: [high, free, cheap, local]
+tiers: [high, smart, free, cheap, local]
 herramientas: [report.write, product.save, landing.build, memory.write]
 tipos_tarea: [product.create]
 acciones_requeridas:

@@ -63,7 +63,8 @@ def wrap_untrusted(source: str, content: Any) -> str:
 
 
 def run_task(
-    conn: psycopg.Connection, router: ModelRouter, task: dict[str, Any], manifest: dict[str, Any]
+    conn: psycopg.Connection, router: ModelRouter, task: dict[str, Any], manifest: dict[str, Any],
+    *, checkpoint: bool = False,
 ) -> RunResult:
     agent_id = manifest["id"]
     task_id, goal_id = str(task["id"]), str(task["goal_id"])
@@ -134,6 +135,8 @@ def run_task(
             continue
         used.add(tool_id)
         emit(conn, "tool.called", agent_id, goal_id=goal_id, task_id=task_id, tool=tool_id)
+        if checkpoint:
+            conn.commit()  # el progreso y los eventos se ven en el dashboard mientras trabaja
         content = wrap_untrusted(tool_id, result) if tool.untrusted_output else json.dumps(
             result, default=str)
         messages.append({"role": "user", "content": f"Resultado de {tool_id}:\n{content}"})
@@ -141,13 +144,16 @@ def run_task(
 
 
 def execute_next(
-    conn: psycopg.Connection, router: ModelRouter, manifest: dict[str, Any]
+    conn: psycopg.Connection, router: ModelRouter, manifest: dict[str, Any],
+    *, checkpoint: bool = False,
 ) -> str | None:
     """Reserva y ejecuta una tarea del agente. Devuelve el estado final o None si no hay."""
     task = orchestrator.claim_task(conn, manifest["id"])
     if task is None:
         return None
-    result = run_task(conn, router, task, manifest)
+    if checkpoint:
+        conn.commit()  # la tarea pasa a 'running' de forma visible antes de empezar
+    result = run_task(conn, router, task, manifest, checkpoint=checkpoint)
     tid = str(task["id"])
     if result.status == "done":
         orchestrator.complete_task(conn, tid, result.output or {})

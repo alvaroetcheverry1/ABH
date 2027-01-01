@@ -23,7 +23,7 @@ def tick(router: ModelRouter, manifests: dict) -> int:
     for manifest in manifests.values():
         try:
             with connect() as c:
-                if execute_next(c, router, manifest):
+                if execute_next(c, router, manifest, checkpoint=True):
                     done += 1
         except Exception:
             log.exception("Fallo ejecutando %s", manifest["id"])

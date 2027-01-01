@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -17,4 +18,19 @@ class Settings(BaseSettings):
         return self.database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
 
+def load_env_file(path: Path = ROOT / ".env") -> None:
+    """Exporta las claves de .env al entorno (litellm y el router las leen de os.environ).
+    Las variables ya definidas en el entorno tienen prioridad."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if v.strip():
+            os.environ.setdefault(k.strip(), v.strip())
+
+
+load_env_file()
 settings = Settings()

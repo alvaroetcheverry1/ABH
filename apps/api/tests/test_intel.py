@@ -46,7 +46,7 @@ def test_change_detection(conn):
     assert (s.new, s.changed, s.unchanged) == (0, 0, 1)
     s = ingest_items(conn, sid, [cn.Item("1", "Titulo", "u", "cuerpo cambiado")])
     assert s.changed == 1
-    row = conn.execute("SELECT reliability, ai_generated FROM raw_items").fetchone()
+    row = conn.execute("SELECT reliability, ai_generated FROM raw_items WHERE source_id=%s", (sid,)).fetchone()
     assert float(row["reliability"]) == 0.8 and row["ai_generated"] is False
 
 
