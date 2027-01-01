@@ -183,3 +183,45 @@ def test_injected_page_cannot_expand_permissions(conn, manifests, monkeypatch):
     assert execute_next(conn, r, manifests["research.generic"]) == "done"
     assert "<untrusted_data" in r.seen[1][-1]["content"]
     assert "Denegado" in r.seen[2][-1]["content"]
+
+
+def test_discovery_agent_creates_and_scores_opportunity(conn, manifests):
+    g = o.create_goal(conn, "scheduler", "d")
+    o.create_task(conn, g, "discovery.run", {}, agent_id="opportunity.discovery")
+    r = ScriptedRouter([
+        j(action="final", output={"summary": "nada"}),  # sin actuar: debe rechazarse
+        j(action="tool", tool="intel.signals", args={"limit": 5}),
+        j(action="tool", tool="opportunity.create",
+          args={"title": "Plantillas de facturación para freelancers", "category": "templates"}),
+        j(action="final", output={"summary": "sin puntuar"}),  # debe exigir puntuar
+        j(action="tool", tool="opportunity.score", args={
+            "opportunity_id": "__OPP__",
+            "dimensions": {"demand": {"value": 70, "confidence": "hypothesis"}}}),
+        j(action="final", output={"summary": "1 oportunidad"}),
+    ])
+    oid = None
+
+    class Patch(ScriptedRouter):
+        def complete(self, conn, messages, tiers, **kw):
+            nonlocal oid
+            if oid is None:
+                row = conn.execute("SELECT id FROM opportunities WHERE title LIKE "
+                                   "'Plantillas de fact%'").fetchone()
+                oid = str(row["id"]) if row else None
+            res = super().complete(conn, messages, tiers, **kw)
+            if oid:
+                res.text = res.text.replace("__OPP__", oid)
+            return res
+
+    r.__class__ = Patch
+    assert execute_next(conn, r, manifests["opportunity.discovery"]) == "done"
+    n = conn.execute("SELECT count(*) AS n FROM opportunities WHERE title LIKE 'Plantillas de fact%'"
+                     ).fetchone()["n"]
+    assert n == 1
+
+
+def test_opportunity_score_tool_validates_input(conn):
+    from app.tools.registry import BUILTIN, ToolError
+
+    with pytest.raises(ToolError):
+        BUILTIN["opportunity.score"].fn(conn, {"opportunity_id": "x", "dimensions": 5}, {})

@@ -107,6 +107,48 @@ def sandbox_run(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, A
             "timed_out": r.timed_out}
 
 
+def intel_signals(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    rows = conn.execute(
+        "SELECT id, topic, strength, classification, evidence FROM signals "
+        "WHERE kind='trend' AND created_at::date = (SELECT max(created_at::date) FROM signals WHERE kind='trend') "
+        "ORDER BY strength DESC LIMIT %s", (min(int(args.get("limit", 25)), 50),)).fetchall()
+    out = []
+    for r in rows:
+        titles = conn.execute(
+            "SELECT title, url, source_id FROM raw_items WHERE id = ANY(%s) LIMIT 3",
+            (r["evidence"].get("items", [])[:3],)).fetchall()
+        out.append({"signal_id": r["id"], "topic": r["topic"], "strength": float(r["strength"]),
+                    "class": r["classification"], "sources": r["evidence"].get("sources"),
+                    "baseline": r["evidence"].get("baseline"), "examples": titles})
+    return out
+
+
+def opportunity_create(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..intel.pipeline import add_opportunity
+
+    title = str(args.get("title", "")).strip()
+    if len(title) < 8:
+        raise ToolError("title demasiado corto")
+    ids = [int(i) for i in args.get("signal_ids", []) if str(i).isdigit()]
+    oid, created = add_opportunity(conn, title[:200], str(args.get("summary", ""))[:2000],
+                                   args.get("category"), ids)
+    return {"opportunity_id": oid, "created": created}
+
+
+def opportunity_score(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..intel.pipeline import apply_scores
+    from ..intel.scoring import Dim
+
+    try:
+        dims = {k: Dim(float(v["value"]), v["confidence"], list(v.get("evidence", [])))
+                for k, v in args["dimensions"].items()}
+        res = apply_scores(conn, str(args["opportunity_id"]), dims)
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise ToolError(f"dimensions inválido: {exc}") from exc
+    return {"score": res.score, "confidence": res.confidence, "rank_value": res.rank_value,
+            "rejected": res.rejected}
+
+
 BUILTIN: dict[str, Tool] = {
     t.id: t
     for t in [
@@ -119,6 +161,17 @@ BUILTIN: dict[str, Tool] = {
         Tool("sandbox.run", "escritura_local",
              "Ejecuta Python en un sandbox sin red. args: {code}", sandbox_run,
              untrusted_output=True),
+        Tool("intel.signals", "lectura",
+             "Señales de tendencia de hoy. args: {limit}", intel_signals, untrusted_output=True),
+        Tool("opportunity.create", "escritura_local",
+             "Registra una oportunidad. args: {title, summary, category, signal_ids}",
+             opportunity_create),
+        Tool("opportunity.score", "escritura_local",
+             "Puntúa una oportunidad. args: {opportunity_id, dimensions:{demand:{value:0-100,"
+             "confidence:verified|estimate|hypothesis,evidence:[urls]}}}. Dimensiones: "
+             "demand demand_trend competition saturation entry_cost operating_cost margin "
+             "time_to_first_sale automation scalability legal_risk third_party_dependency "
+             "evidence_reliability (100 = más favorable)", opportunity_score),
         Tool("tasks.create", "escritura_local",
              "Crea una subtarea. args: {type, input, agent_id}", tasks_create),
     ]

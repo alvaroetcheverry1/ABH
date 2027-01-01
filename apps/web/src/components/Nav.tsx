@@ -7,6 +7,7 @@ type Overview = { paused: boolean; pending_approvals: number };
 
 const LINKS = [
   ["/", "Overview"],
+  ["/intelligence", "Intelligence"],
   ["/tasks", "Tasks"],
   ["/approvals", "Approvals"],
   ["/costs", "Costs"],

@@ -47,6 +47,24 @@ def intel_tick() -> int:
     return n
 
 
+def schedule_discovery() -> None:
+    """Una vez al día: recalcula señales y crea la tarea de descubrimiento (sin duplicar)."""
+    import hashlib
+    from datetime import date
+
+    from . import orchestrator
+    from .intel.signals import detect_signals
+
+    key = hashlib.sha256(f"discovery|{date.today()}".encode()).hexdigest()
+    with connect() as c:
+        if c.execute("SELECT 1 FROM tasks WHERE idempotency_key=%s", (key,)).fetchone():
+            return
+        detect_signals(c)
+        gid = orchestrator.create_goal(c, "scheduler", "Descubrimiento diario de oportunidades")
+        orchestrator.create_task(c, gid, "discovery.run", {"date": str(date.today())},
+                                 agent_id="opportunity.discovery", key=key)
+
+
 def main(poll_seconds: float = 2.0) -> None:
     logging.basicConfig(level=logging.INFO)
     manifests = load_manifests()
@@ -56,7 +74,9 @@ def main(poll_seconds: float = 2.0) -> None:
     router = ModelRouter()
     log.info("Worker iniciado con %d agentes", len(manifests))
     while True:
-        work = tick(router, manifests) + intel_tick()
+        work = intel_tick()
+        schedule_discovery()
+        work += tick(router, manifests)
         if work == 0:
             time.sleep(poll_seconds)
 

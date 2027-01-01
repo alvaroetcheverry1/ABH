@@ -190,3 +190,60 @@ def chat(body: ChatIn) -> dict[str, str]:
         tid, _ = orchestrator.create_task(
             c, gid, "ceo.plan", {"message": body.message}, agent_id="ceo")
     return {"goal_id": gid, "task_id": tid}
+
+
+@router.get("/intel/overview")
+def intel_overview() -> dict[str, Any]:
+    with connect() as c:
+        sources = c.execute(
+            "SELECT s.id, s.kind, s.enabled, s.reliability, s.last_run_at, s.last_status,"
+            " s.frequency_minutes, (SELECT count(*) FROM raw_items r WHERE r.source_id=s.id) AS items"
+            " FROM sources s ORDER BY s.id").fetchall()
+        signals = c.execute(
+            "SELECT id, topic, strength, classification, evidence FROM signals "
+            "WHERE kind='trend' AND created_at::date = (SELECT max(created_at::date) FROM signals WHERE kind='trend') ORDER BY strength DESC LIMIT 40"
+        ).fetchall()
+        classes = c.execute(
+            "SELECT classification, count(*) AS n FROM signals WHERE kind='trend' "
+            "AND created_at::date = (SELECT max(created_at::date) FROM signals WHERE kind='trend') GROUP BY 1").fetchall()
+        opps = c.execute(
+            "SELECT id, title, status, category, score, confidence, rank_value, created_at "
+            "FROM opportunities ORDER BY (status='discarded'), rank_value DESC NULLS LAST, "
+            "created_at DESC LIMIT 50").fetchall()
+        by_status = c.execute(
+            "SELECT status, count(*) AS n FROM opportunities GROUP BY 1").fetchall()
+        return {"sources": sources, "signals": signals, "classes": classes,
+                "opportunities": opps, "by_status": by_status}
+
+
+@router.get("/intel/opportunities/{opp_id}")
+def opportunity_report(opp_id: str) -> dict[str, Any]:
+    with connect() as c:
+        o = c.execute("SELECT * FROM opportunities WHERE id=%s", (opp_id,)).fetchone()
+        if not o:
+            raise HTTPException(404, "Oportunidad no encontrada")
+        scores = c.execute("SELECT * FROM opportunity_scores WHERE opportunity_id=%s "
+                           "ORDER BY dimension", (opp_id,)).fetchall()
+        items = c.execute(
+            "SELECT title, url, source_id, published_at, collected_at, reliability, ai_generated "
+            "FROM raw_items WHERE id IN (SELECT unnest(evidence->'items')::text::bigint "
+            "FROM signals WHERE id = ANY(%s)) LIMIT 20", (o["signal_ids"],)).fetchall()
+        exps = c.execute("SELECT * FROM experiments WHERE opportunity_id=%s", (opp_id,)).fetchall()
+        return {"opportunity": o, "scores": scores, "evidence": items, "experiments": exps}
+
+
+class OppDecision(BaseModel):
+    status: str
+    reason: str = Field(default="", max_length=1000)
+
+
+@router.post("/intel/opportunities/{opp_id}/transition")
+def opportunity_transition(opp_id: str, body: OppDecision) -> dict[str, str]:
+    from .intel.pipeline import transition
+
+    with connect() as c:
+        try:
+            transition(c, opp_id, body.status, actor="user", reason=body.reason)
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+    return {"status": body.status}
