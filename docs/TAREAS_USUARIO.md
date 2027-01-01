@@ -45,6 +45,15 @@ escríbelas tú en el archivo indicado.
 - Para comprobar qué claves funcionan sin enseñarlas: `python3 scripts/check_keys.py`.
 - PATH de tu Terminal, revisión visual del dashboard, briefing del gestor y análisis de verticales.
 
+## Para validar con ventas reales (necesario antes de publicar ninguna landing)
+
+- [ ] **16. Cuenta de Cloudflare** (gratis) con el Gmail del proyecto. Dónde: https://dash.cloudflare.com/sign-up.
+      Sirve para alojar las landings (Pages) y recoger emails con una función propia. Cuando la tengas,
+      creo el despliegue y te pido un token con permisos mínimos (solo Pages de un proyecto).
+- [ ] **17. Enlace de pago real** (Lemon Squeezy o Paddle, ver tarea 13) para el primer producto de prueba.
+      Sin enlace de pago la landing solo puede ser una lista de espera, y sin un endpoint de emails el
+      formulario queda desactivado. Nada se publica sin tu aprobación.
+
 ## Mantenimiento
 
 - Tras reiniciar el Mac: `scripts/dev.sh start` (arranca Docker/Colima, Postgres, API, worker y web).
