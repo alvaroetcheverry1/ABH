@@ -39,6 +39,8 @@ class RateLimited(NoModelAvailable):
 
 
 PAID_POLICIES = ("never", "fallback")
+TRANSIENT = {"Timeout", "ServiceUnavailableError", "APIConnectionError", "InternalServerError",
+             "BadGatewayError"}
 
 
 def paid_policy(conn: psycopg.Connection) -> str:
@@ -78,7 +80,8 @@ def _litellm_completion(**kwargs: Any) -> Any:
     import litellm
 
     # Reintentos con espera ante 429/503 (picos de demanda habituales en niveles gratuitos)
-    return litellm.completion(num_retries=1, timeout=45, **kwargs)
+    kwargs.setdefault("timeout", 45)
+    return litellm.completion(num_retries=1, **kwargs)
 
 
 def _litellm_cost(response: Any) -> float:
@@ -180,6 +183,7 @@ class ModelRouter:
         task_id: str | None = None,
         max_tokens: int = 1024,
         sensitive: bool = False,
+        timeout: int = 45,
     ) -> LLMResult:
         candidates = self.candidates(tiers, sensitive)
         if self.policy_fn(conn) == "never":
@@ -206,7 +210,7 @@ class ModelRouter:
             start = time.monotonic()
             try:
                 resp = self._completion(
-                    model=m["model"], messages=messages, max_tokens=max_tokens
+                    model=m["model"], messages=messages, max_tokens=max_tokens, timeout=timeout
                 )
             except Exception as exc:  # noqa: BLE001 proveedor caído o límite: probar el siguiente
                 last_error = exc
@@ -214,6 +218,10 @@ class ModelRouter:
                     wait = _retry_seconds(exc, self.cooldown_seconds)
                     self._cooldown[m["model"]] = time.monotonic() + wait
                     cooling.append(wait)
+                elif type(exc).__name__ in TRANSIENT:
+                    # Saturación o corte del proveedor: esperar un poco, no es un fallo del agente.
+                    self._cooldown[m["model"]] = time.monotonic() + 120
+                    cooling.append(120)
                 emit(conn, "llm.error", agent_id or "system", task_id=task_id,
                      model=m["model"], error=type(exc).__name__)
                 continue

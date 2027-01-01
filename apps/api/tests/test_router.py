@@ -191,3 +191,29 @@ def test_policy_defaults_to_never(conn):
     from app.llm.router import paid_policy
 
     assert paid_policy(conn) == "never"
+
+
+def test_transient_provider_errors_defer_instead_of_failing(conn):
+    from app.llm.router import RateLimited
+
+    class ServiceUnavailableError(Exception):
+        pass
+
+    def completion(model, **_):
+        raise ServiceUnavailableError("503 overloaded")
+
+    r = ModelRouter(CONFIG, completion, lambda _r: 0, 1000, env={}, policy_fn=lambda c: "never")
+    with pytest.raises(RateLimited):
+        r.complete(conn, MSG, ["free"])
+
+
+def test_timeout_is_passed_to_the_provider(conn):
+    seen = {}
+
+    def completion(model, **kw):
+        seen.update(kw)
+        return fake_resp()
+
+    r = ModelRouter(CONFIG, completion, lambda _r: 0, 1000, env={}, policy_fn=lambda c: "never")
+    r.complete(conn, MSG, ["free"], timeout=300)
+    assert seen["timeout"] == 300

@@ -17,6 +17,6 @@ herramientas: [product.chapter_context, product.write_chapter]
 tipos_tarea: [product.chapter]
 acciones_requeridas:
   product.chapter: [product.chapter_context, product.write_chapter]
-limites: {max_pasos: 6, eur_dia: 3.00, eur_tarea: 0.30, max_tokens: 8000}
+limites: {max_pasos: 6, eur_dia: 3.00, eur_tarea: 0.30, max_tokens: 8000, timeout_s: 180}
 salida_requerida: [summary]
 usa_directrices: false

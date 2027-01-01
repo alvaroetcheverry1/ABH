@@ -20,6 +20,6 @@ herramientas: [product.full_text, product.review, product.build_files, landing.b
 tipos_tarea: [product.review]
 acciones_requeridas:
   product.review: [product.full_text, product.review]
-limites: {max_pasos: 8, eur_dia: 3.00, eur_tarea: 0.80, max_tokens: 6000}
+limites: {max_pasos: 8, eur_dia: 3.00, eur_tarea: 0.80, max_tokens: 6000, timeout_s: 300}
 salida_requerida: [summary]
 usa_directrices: true

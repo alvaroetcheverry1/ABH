@@ -150,6 +150,7 @@ def run_task(
         try:
             res = router.complete(conn, messages, manifest["tiers"], agent_id=agent_id,
                                   task_id=task_id, max_tokens=max_tokens,
+                                  timeout=int(limits.get("timeout_s", 45)),
                                   sensitive=bool((task["input"] or {}).get("sensitive")))
         except RateLimited as exc:
             # Sin modelos gratuitos disponibles ahora: se guarda el progreso y se reintenta luego.
