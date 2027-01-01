@@ -4,12 +4,14 @@ from typing import Any
 
 import psycopg
 
-from .config import settings
 from .events import emit
 
 
 def summary(conn: psycopg.Connection, cap_eur: float | None = None) -> dict[str, Any]:
-    cap = settings.monthly_cap_eur if cap_eur is None else cap_eur
+    from .budget import effective_cap
+
+    policy = effective_cap(conn)
+    cap = policy["cap_eur"] if cap_eur is None else cap_eur
     row = conn.execute(
         "SELECT COALESCE(SUM(cost_eur),0) AS spent, COUNT(*) AS calls, "
         "EXTRACT(day FROM now()) AS day, "
@@ -28,7 +30,7 @@ def summary(conn: psycopg.Connection, cap_eur: float | None = None) -> dict[str,
     return {
         "spent_eur": round(spent, 4), "cap_eur": cap, "pct": round(spent / cap * 100, 1) if cap else 0,
         "projected_eur": round(projected, 2), "will_exceed": projected > cap,
-        "calls": row["calls"], "daily": daily, "by_goal": by_goal,
+        "calls": row["calls"], "daily": daily, "by_goal": by_goal, "budget": policy,
     }
 
 

@@ -76,9 +76,9 @@ class ModelRouter:
         self.config = config or load_config()
         self._completion = completion_fn or _litellm_completion
         self._cost = cost_fn or _litellm_cost
-        self.monthly_cap_eur = (
-            settings.monthly_cap_eur if monthly_cap_eur is None else monthly_cap_eur
-        )
+        # None = tope dinámico (base + reinversión de ingresos verificados); un número lo fija.
+        self._fixed_cap = monthly_cap_eur
+        self.monthly_cap_eur = settings.monthly_cap_eur if monthly_cap_eur is None else monthly_cap_eur
         self.env = dict(os.environ) if env is None else env
 
     # --- presupuesto -------------------------------------------------------
@@ -104,8 +104,16 @@ class ModelRouter:
         ).fetchone()
         return float(row["s"])
 
+    def current_cap(self, conn: psycopg.Connection) -> float:
+        """Tope mensual vigente: fijo si se indicó un número; si no, base + reinversión."""
+        if self._fixed_cap is not None:
+            return self.monthly_cap_eur
+        from ..budget import effective_cap
+
+        return float(effective_cap(conn)["cap_eur"])
+
     def _paid_blocked(self, conn: psycopg.Connection, agent_id: str | None) -> str | None:
-        if self.month_spend(conn) >= self.monthly_cap_eur:
+        if self.month_spend(conn) >= self.current_cap(conn):
             return "tope mensual global alcanzado"
         if agent_id:
             cap = self.agent_day_cap(conn, agent_id)

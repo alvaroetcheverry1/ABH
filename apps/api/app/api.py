@@ -316,3 +316,25 @@ def learnings() -> list[dict[str, Any]]:
         return c.execute("SELECT id, kind, category, statement, supporting_count, created_at "
                          "FROM learnings ORDER BY (kind='pattern') DESC, created_at DESC "
                          "LIMIT 100").fetchall()
+
+
+class ReinvestIn(BaseModel):
+    pct: float = Field(ge=0, le=1)
+    max_cap_eur: float = Field(ge=0, le=100_000)
+
+
+@router.get("/budget")
+def budget_get() -> dict[str, Any]:
+    from .budget import effective_cap
+
+    with connect() as c:
+        return effective_cap(c)
+
+
+@router.post("/budget/reinvestment")
+def budget_set(body: ReinvestIn) -> dict[str, Any]:
+    from .budget import effective_cap, set_policy
+
+    with connect() as c:
+        set_policy(c, body.pct, body.max_cap_eur)
+        return effective_cap(c)
