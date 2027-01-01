@@ -324,3 +324,54 @@ def test_router_flags_truncation(conn):
     r = ModelRouter({"usd_to_eur": 1, "tiers": {"f": [{"model": "f/m", "free": True}]}},
                     lambda **_: resp, lambda _r: 0, 100, env={})
     assert r.complete(conn, [{"role": "user", "content": "h"}], ["f"], max_tokens=1000).truncated
+
+
+def test_approval_resumes_the_same_conversation_and_runs_action_once(conn, manifests, monkeypatch):
+    """Pausa para aprobar, aprobación humana, reanudación con memoria y ejecución única."""
+    from app import policy
+    from app.tools import registry
+
+    runs = []
+    monkeypatch.setitem(registry.BUILTIN, "gumroad.publish", registry.Tool(
+        "gumroad.publish", "escritura_externa", "d",
+        lambda c, a, x: runs.append(a) or {"url": "https://gum.co/ok"}))
+    g = o.create_goal(conn, "user", "x")
+    tid, _ = o.create_task(conn, g, "product.create", {"brief": "b"}, agent_id="product.creator")
+    first = ScriptedRouter([
+        j(action="tool", tool="report.write", args={"title": "Guía", "body": "contenido"}),
+        j(action="tool", tool="gumroad.publish", args={"product_id": "p1"}),
+    ])
+    assert execute_next(conn, first, manifests["product.creator"]) == "awaiting_approval"
+    t = conn.execute("SELECT status, attempts, output FROM tasks WHERE id=%s", (tid,)).fetchone()
+    assert t["status"] == "awaiting_approval" and "checkpoint" in t["output"] and runs == []
+    ap = conn.execute("SELECT id FROM approvals WHERE task_id=%s", (tid,)).fetchone()["id"]
+    policy.decide_approval(conn, str(ap), True)
+
+    second = ScriptedRouter([j(action="final", output={"summary": "ok", "product_id": "p1"})])
+    manifest = {**manifests["product.creator"], "acciones_requeridas": {}}
+    assert execute_next(conn, second, manifest) == "done"
+    assert runs == [{"product_id": "p1"}]  # la acción aprobada, una sola vez
+    ctx = [m["content"] for m in second.seen[0]]
+    assert any("Resultado de report.write" in c for c in ctx)  # recuerda lo anterior
+    assert any("gum.co/ok" in c for c in ctx)
+    t = conn.execute("SELECT status, attempts FROM tasks WHERE id=%s", (tid,)).fetchone()
+    assert t["status"] == "done" and t["attempts"] == 1  # reanudar no es un nuevo intento
+    used = conn.execute("SELECT consumed_at FROM approvals WHERE id=%s", (ap,)).fetchone()
+    assert used["consumed_at"] is not None
+
+
+def test_rejected_approval_cancels_without_running(conn, manifests, monkeypatch):
+    from app import policy
+    from app.tools import registry
+
+    runs = []
+    monkeypatch.setitem(registry.BUILTIN, "gumroad.publish", registry.Tool(
+        "gumroad.publish", "escritura_externa", "d", lambda c, a, x: runs.append(a) or {}))
+    g = o.create_goal(conn, "user", "x")
+    tid, _ = o.create_task(conn, g, "product.create", {"brief": "b"}, agent_id="product.creator")
+    r = ScriptedRouter([j(action="tool", tool="gumroad.publish", args={"product_id": "p2"})])
+    execute_next(conn, r, manifests["product.creator"])
+    ap = conn.execute("SELECT id FROM approvals WHERE task_id=%s", (tid,)).fetchone()["id"]
+    policy.decide_approval(conn, str(ap), False)
+    assert conn.execute("SELECT status FROM tasks WHERE id=%s", (tid,)).fetchone()["status"] == "cancelled"
+    assert runs == []

@@ -90,6 +90,52 @@ def run_task(
     must_use = manifest.get("acciones_requeridas", {}).get(task["type"], [])
     ctx = {"agent_id": agent_id, "task_id": task_id, "goal_id": goal_id}
 
+    def call_tool(tool_id: str, args: dict[str, Any]) -> RunResult | None:
+        """Ejecuta una herramienta pasando por la política. None = seguir con el bucle."""
+        tool = BUILTIN.get(tool_id)
+        if tool is None:
+            messages.append({"role": "user", "content": f"Herramienta desconocida: {tool_id}"})
+            return None
+        decision = policy.guard(conn, agent_id=agent_id, tool_id=tool_id, action="call",
+                                effect=tool.effect, params=args, task_id=task_id)
+        if decision.decision == "needs_approval":
+            # Se guarda la conversación: al aprobar, se ejecuta ESTA acción y se continúa.
+            return RunResult("awaiting_approval", output={
+                "approval_id": decision.approval_id,
+                "checkpoint": {"messages": messages, "used": sorted(used),
+                               "pending": {"tool": tool_id, "args": args}}})
+        if decision.decision == "denied":
+            messages.append({"role": "user", "content": f"Denegado: {decision.reason}"})
+            return None
+        try:
+            result = tool.fn(conn, args, ctx)
+        except (ToolError, KeyError, ValueError) as exc:
+            emit(conn, "tool.error", agent_id, goal_id=goal_id, task_id=task_id, tool=tool_id,
+                 error=str(exc)[:300])
+            messages.append({"role": "user", "content": f"Error de herramienta: {exc}"})
+            return None
+        used.add(tool_id)
+        emit(conn, "tool.called", agent_id, goal_id=goal_id, task_id=task_id, tool=tool_id)
+        if checkpoint:
+            conn.commit()  # el progreso y los eventos se ven en el dashboard mientras trabaja
+        content = wrap_untrusted(tool_id, result) if tool.untrusted_output else json.dumps(
+            result, default=str)
+        messages.append({"role": "user", "content": f"Resultado de {tool_id}:\n{content}"})
+        return None
+
+    saved = (task.get("output") or {}).get("checkpoint") if isinstance(task.get("output"), dict) \
+        else None
+    if saved:  # reanudación tras una aprobación humana
+        messages[:] = saved["messages"]
+        used.update(saved.get("used", []))
+        pend = saved["pending"]
+        emit(conn, "task.resumed", agent_id, goal_id=goal_id, task_id=task_id, tool=pend["tool"])
+        stop = call_tool(pend["tool"], pend["args"])
+        # La acción aprobada ya se ha intentado: un reintento posterior no debe repetirla.
+        conn.execute("UPDATE tasks SET output = output - 'checkpoint' WHERE id=%s", (task_id,))
+        if stop is not None:
+            return stop
+
     for _ in range(max_steps):
         spent = float(conn.execute("SELECT COALESCE(SUM(cost_eur),0) AS s FROM llm_calls "
                                    "WHERE task_id=%s", (task_id,)).fetchone()["s"])
@@ -145,29 +191,9 @@ def run_task(
         seen[sig] = seen.get(sig, 0) + 1
         if seen[sig] >= 3:
             return RunResult("failed", error="Bucle detectado: misma llamada repetida")
-        tool = BUILTIN.get(tool_id)
-        if tool is None:
-            messages.append({"role": "user", "content": f"Herramienta desconocida: {tool_id}"})
-            continue
-        decision = policy.guard(conn, agent_id=agent_id, tool_id=tool_id, action="call",
-                                effect=tool.effect, params=args, task_id=task_id)
-        if decision.decision == "needs_approval":
-            return RunResult("awaiting_approval", output={"approval_id": decision.approval_id})
-        if decision.decision == "denied":
-            messages.append({"role": "user", "content": f"Denegado: {decision.reason}"})
-            continue
-        try:
-            result = tool.fn(conn, args, ctx)
-        except (ToolError, KeyError, ValueError) as exc:
-            messages.append({"role": "user", "content": f"Error de herramienta: {exc}"})
-            continue
-        used.add(tool_id)
-        emit(conn, "tool.called", agent_id, goal_id=goal_id, task_id=task_id, tool=tool_id)
-        if checkpoint:
-            conn.commit()  # el progreso y los eventos se ven en el dashboard mientras trabaja
-        content = wrap_untrusted(tool_id, result) if tool.untrusted_output else json.dumps(
-            result, default=str)
-        messages.append({"role": "user", "content": f"Resultado de {tool_id}:\n{content}"})
+        stop = call_tool(tool_id, args)
+        if stop is not None:
+            return stop
     return RunResult("failed", error=f"Se superó el máximo de {max_steps} pasos")
 
 
@@ -193,6 +219,9 @@ def execute_next(
             orchestrator.complete_task(conn, tid, result.output or {})
         elif result.status == "failed":
             orchestrator.fail_task(conn, tid, result.error or "error")
+        elif result.status == "awaiting_approval":
+            conn.execute("UPDATE tasks SET output=%s, lease_until=NULL WHERE id=%s",
+                         (json.dumps(result.output, default=str), tid))
     finally:
         if conn.info.transaction_status == psycopg.pq.TransactionStatus.INERROR:
             conn.rollback()

@@ -106,7 +106,8 @@ def claim_task(
     if row is None:
         return None
     task = conn.execute(
-        "UPDATE tasks SET status='running', agent_id=%s, attempts=attempts+1,"
+        "UPDATE tasks SET status='running', agent_id=%s,"
+        " attempts = attempts + CASE WHEN output ? 'checkpoint' THEN 0 ELSE 1 END,"
         " lease_until=now() + make_interval(secs => %s), updated_at=now() "
         "WHERE id=%s RETURNING *",
         (agent_id, lease_seconds, row["id"]),
