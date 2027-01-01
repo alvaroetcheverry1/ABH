@@ -17,3 +17,4 @@ acciones_requeridas:
   review.run: [opportunity.get, opportunity.review]
 limites: {max_pasos: 8, eur_dia: 0.30}
 salida_requerida: [summary]
+usa_directrices: true

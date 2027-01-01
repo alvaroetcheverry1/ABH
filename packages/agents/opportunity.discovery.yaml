@@ -27,3 +27,4 @@ acciones_requeridas:
                   opportunity.create, opportunity.score]
 limites: {max_pasos: 20, eur_dia: 0.75}
 salida_requerida: [summary]
+usa_directrices: true

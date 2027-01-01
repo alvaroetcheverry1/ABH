@@ -71,8 +71,11 @@ def run_task(
     allowed = manifest.get("herramientas", [])
     tools_doc = "\n".join(f"- {t}: {BUILTIN[t].description}" for t in allowed) or "(ninguna)"
     required = manifest.get("salida_requerida", [])
+    from ..strategy import directives_text
+
+    strategy = directives_text(conn) if manifest.get("usa_directrices") else ""
     messages = [
-        {"role": "system", "content": manifest["rol"] + "\n\n"
+        {"role": "system", "content": manifest["rol"] + strategy + "\n\n"
          + SYSTEM_RULES % (required, tools_doc)},
         {"role": "user", "content": "Tarea: " + json.dumps(
             {"type": task["type"], "input": task["input"]}, ensure_ascii=False)},

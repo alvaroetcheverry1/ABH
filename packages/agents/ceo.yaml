@@ -17,3 +17,4 @@ acciones_requeridas:
 limites: {max_pasos: 10, eur_dia: 1.00}
 salida_requerida: [summary]
 tipos_tarea: [ceo.plan]
+usa_directrices: true

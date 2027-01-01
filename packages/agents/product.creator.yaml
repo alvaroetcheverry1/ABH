@@ -15,3 +15,4 @@ acciones_requeridas:
   product.create: [report.write, product.save, landing.build]
 limites: {max_pasos: 20, eur_dia: 1.50}
 salida_requerida: [summary, product_id]
+usa_directrices: true

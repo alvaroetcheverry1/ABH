@@ -355,3 +355,29 @@ def experiment_publish(exp_id: str) -> dict[str, str]:
             return {"url": publish_experiment(c, exp_id, "user")}
         except DeployError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+
+class StrategyIn(BaseModel):
+    name: str = Field(default="personalizada", max_length=80)
+    directives: list[str] = Field(default_factory=list, max_length=20)
+    weights: dict[str, float] = Field(default_factory=dict)
+
+
+@router.get("/strategy")
+def strategy_get() -> dict[str, Any]:
+    from .strategy import get_strategy
+
+    with connect() as c:
+        return get_strategy(c)
+
+
+@router.post("/strategy")
+def strategy_set(body: StrategyIn) -> dict[str, Any]:
+    from .strategy import get_strategy, set_strategy
+
+    with connect() as c:
+        try:
+            set_strategy(c, body.model_dump())
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return get_strategy(c)

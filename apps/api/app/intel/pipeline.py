@@ -104,7 +104,9 @@ def transition(
 
 
 def apply_scores(conn: psycopg.Connection, opp_id: str, dims: dict[str, Dim]) -> ScoreResult:
-    res = score_opportunity(dims)
+    from ..strategy import get_strategy
+
+    res = score_opportunity(dims, get_strategy(conn).get("weights"))
     for name, d in dims.items():
         conn.execute(
             "INSERT INTO opportunity_scores (opportunity_id, dimension, value, confidence,"
