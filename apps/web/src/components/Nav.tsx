@@ -5,54 +5,53 @@ import { post, useApi } from "@/lib/api";
 
 type Overview = { paused: boolean; pending_approvals: number };
 
-const LINKS = [
-  ["/", "Overview"],
-  ["/intelligence", "Intelligence"],
-  ["/tasks", "Tasks"],
-  ["/approvals", "Approvals"],
-  ["/costs", "Costs"],
-  ["/memory", "Memory"],
-  ["/audit", "Audit"],
+const MAIN = [
+  ["/", "Cartera"],
+  ["/oportunidades", "Oportunidades"],
+  ["/intelligence", "Inteligencia"],
+  ["/actividad", "Actividad"],
+  ["/approvals", "Aprobaciones"],
+  ["/costs", "Costes"],
+] as const;
+const SYSTEM = [
+  ["/tasks", "Tareas"],
+  ["/memory", "Memoria"],
+  ["/audit", "Auditoría"],
 ] as const;
 
 export default function Nav() {
   const path = usePathname();
   const { data, reload } = useApi<Overview>("overview", 3000);
+  const isActive = (href: string) =>
+    href === "/" ? path === "/" || path.startsWith("/negocios") : path.startsWith(href);
   const toggle = async () => {
     await post(data?.paused ? "control/resume" : "control/pause");
     reload();
   };
   return (
     <header className="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-950/90 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl items-center gap-6 px-6 py-3">
-        <span className="font-mono text-sm tracking-widest text-emerald-400">● ABE</span>
-        <nav className="flex gap-1 text-sm">
-          {LINKS.map(([href, label]) => {
-            const active = href === "/" ? path === "/" : path.startsWith(href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={`rounded px-3 py-1.5 ${active ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"}`}
-              >
-                {label}
-                {label === "Approvals" && data && data.pending_approvals > 0 && (
-                  <span className="ml-2 rounded-full bg-amber-500 px-1.5 text-xs text-black">
-                    {data.pending_approvals}
-                  </span>
-                )}
-              </Link>
-            );
-          })}
+      <div className="mx-auto flex max-w-7xl items-center gap-4 px-6 py-3">
+        <Link href="/" className="font-mono text-sm tracking-widest text-emerald-400">● ABE</Link>
+        <nav className="flex flex-wrap items-center gap-1 text-sm">
+          {MAIN.map(([href, label]) => (
+            <Link key={href} href={href}
+              className={`rounded px-3 py-1.5 ${isActive(href) ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"}`}>
+              {label}
+              {href === "/approvals" && data && data.pending_approvals > 0 && (
+                <span className="ml-2 rounded-full bg-amber-500 px-1.5 text-xs text-black">{data.pending_approvals}</span>
+              )}
+            </Link>
+          ))}
+          <span className="mx-2 h-4 w-px bg-zinc-800" />
+          {SYSTEM.map(([href, label]) => (
+            <Link key={href} href={href}
+              className={`rounded px-2 py-1.5 text-xs ${isActive(href) ? "bg-zinc-800 text-white" : "text-zinc-500 hover:text-white"}`}>
+              {label}
+            </Link>
+          ))}
         </nav>
-        <button
-          onClick={toggle}
-          className={`ml-auto rounded border px-3 py-1.5 font-mono text-xs ${
-            data?.paused
-              ? "border-emerald-600 text-emerald-400 hover:bg-emerald-950"
-              : "border-red-700 text-red-400 hover:bg-red-950"
-          }`}
-        >
+        <button onClick={toggle}
+          className={`ml-auto rounded border px-3 py-1.5 font-mono text-xs ${data?.paused ? "border-emerald-600 text-emerald-400 hover:bg-emerald-950" : "border-red-700 text-red-400 hover:bg-red-950"}`}>
           {data?.paused ? "REANUDAR TODO" : "PAUSAR TODO"}
         </button>
       </div>

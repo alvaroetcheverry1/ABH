@@ -10,27 +10,33 @@ export async function post<T = unknown>(path: string, body?: unknown): Promise<T
   return r.json();
 }
 
-export function useApi<T>(path: string, intervalMs = 3000) {
-  const [data, setData] = useState<T | null>(null);
+/** Consulta periódica. Con path = null no consulta. Al cambiar de path descarta los datos
+ *  anteriores, para no mostrar la respuesta de otra consulta como si fuera la nueva. */
+export function useApi<T>(path: string | null, intervalMs = 3000) {
+  const [state, setState] = useState<{ path: string | null; data: T | null }>({ path, data: null });
   const [error, setError] = useState<string | null>(null);
+  const data = state.path === path ? state.data : null;
   const load = useCallback(async () => {
+    if (!path) return;
     try {
       const r = await fetch(`/api/${path}`, { cache: "no-store" });
       if (!r.ok) throw new Error(`${r.status}`);
-      setData(await r.json());
+      const json = (await r.json()) as T;
+      setState({ path, data: json });
       setError(null);
     } catch (e) {
       setError(String(e));
     }
   }, [path]);
   useEffect(() => {
+    if (!path) return;
     const first = setTimeout(load, 0);
     const t = setInterval(load, intervalMs);
     return () => {
       clearTimeout(first);
       clearInterval(t);
     };
-  }, [load, intervalMs]);
+  }, [load, intervalMs, path]);
   return { data, error, reload: load };
 }
 

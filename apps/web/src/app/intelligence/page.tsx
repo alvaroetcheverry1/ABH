@@ -20,8 +20,7 @@ const NEXT: Record<string, string[]> = { detected: ["research"], research: ["ana
 export default function Intelligence() {
   const { data, reload } = useApi<Intel>("intel/overview", 5000);
   const [open, setOpen] = useState<string | null>(null);
-  const rep = useApi<Report>(open ? `intel/opportunities/${open}` : "intel/overview", 5000);
-  const report = open ? (rep.data as unknown as Report | null) : null;
+  const { data: report } = useApi<Report>(open ? `intel/opportunities/${open}` : null, 5000);
   const count = (c: string) => data?.classes.find((x) => x.classification === c)?.n ?? 0;
   const st = (s: string) => data?.by_status.find((x) => x.status === s)?.n ?? 0;
   const move = async (id: string, status: string) => {

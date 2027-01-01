@@ -13,8 +13,7 @@ type Detail = {
 export default function Tasks() {
   const { data } = useApi<Task[]>("tasks", 3000);
   const [open, setOpen] = useState<string | null>(null);
-  const detail = useApi<Detail>(open ? `tasks/${open}` : "overview", 3000);
-  const d = open ? (detail.data as unknown as Detail | null) : null;
+  const { data: d } = useApi<Detail>(open ? `tasks/${open}` : null, 3000);
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">

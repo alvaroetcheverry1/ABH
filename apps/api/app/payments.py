@@ -120,6 +120,16 @@ STRIPE_FEE_PCT = 0.0325
 STRIPE_FEE_FIXED_EUR = 0.25
 
 
+def business_for_experiment(conn: psycopg.Connection, exp_id: str | None) -> str | None:
+    """El negocio al que pertenece la venta: el de la oportunidad del experimento."""
+    if not exp_id:
+        return None
+    row = conn.execute(
+        "SELECT b.id FROM experiments e JOIN businesses b ON b.opportunity_id = e.opportunity_id "
+        "WHERE e.id=%s", (exp_id,)).fetchone()
+    return str(row["id"]) if row else None
+
+
 def verify_stripe_signature(secret: str, raw_body: bytes, header: str | None,
                             now: float | None = None) -> None:
     """Cabecera Stripe-Signature: t=<ts>,v1=<hmac>. HMAC-SHA256 de '<ts>.<cuerpo>'.
@@ -177,11 +187,12 @@ def handle_stripe_event(conn: psycopg.Connection, event: dict[str, Any]) -> dict
         if row is None:
             return {"status": "duplicate"}
         src = f"stripe:{sid}"
-        conn.execute("INSERT INTO ledger_entries (kind, amount_eur, source, verified) "
-                     "VALUES ('revenue',%s,%s,true)", (amount, src))
+        biz = business_for_experiment(conn, exp_id)
+        conn.execute("INSERT INTO ledger_entries (kind, amount_eur, source, verified, business_id) "
+                     "VALUES ('revenue',%s,%s,true,%s)", (amount, src, biz))
         fee = round(amount * STRIPE_FEE_PCT + STRIPE_FEE_FIXED_EUR, 4)
-        conn.execute("INSERT INTO ledger_entries (kind, amount_eur, source, verified) "
-                     "VALUES ('fee',%s,%s,true)", (-fee, src + ":fee_estimate"))
+        conn.execute("INSERT INTO ledger_entries (kind, amount_eur, source, verified, business_id) "
+                     "VALUES ('fee',%s,%s,true,%s)", (-fee, src + ":fee_estimate", biz))
         if exp_id:
             conn.execute("INSERT INTO experiment_metrics (experiment_id, metric, value, verified) "
                          "VALUES (%s,'paid_orders',1,true)", (exp_id,))

@@ -61,17 +61,20 @@ def similar_existing(conn: psycopg.Connection, title: str, threshold: float = 0.
 
 def add_opportunity(
     conn: psycopg.Connection, title: str, summary: str = "", category: str | None = None,
-    signal_ids: list[int] | None = None,
+    signal_ids: list[int] | None = None, owner_id: str | None = None,
 ) -> tuple[str, bool]:
+    from ..owners import FOUNDER_ID
+
+    owner = owner_id or FOUNDER_ID
     key = dedupe_key(title)
     row = conn.execute(
-        "INSERT INTO opportunities (title, summary, category, dedupe_key, signal_ids) "
-        "VALUES (%s,%s,%s,%s,%s) ON CONFLICT (dedupe_key) DO NOTHING RETURNING id",
-        (title, summary, category, key, signal_ids or []),
+        "INSERT INTO opportunities (title, summary, category, dedupe_key, signal_ids, owner_id) "
+        "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_id, dedupe_key) DO NOTHING RETURNING id",
+        (title, summary, category, key, signal_ids or [], owner),
     ).fetchone()
     if row is None:
-        existing = conn.execute("SELECT id FROM opportunities WHERE dedupe_key=%s",
-                                (key,)).fetchone()
+        existing = conn.execute("SELECT id FROM opportunities WHERE dedupe_key=%s AND owner_id=%s",
+                                (key, owner)).fetchone()
         return str(existing["id"]), False
     oid = str(row["id"])
     emit(conn, "opportunity.detected", "intel", opportunity_id=oid, title=title)
@@ -101,6 +104,30 @@ def transition(
     )
     emit(conn, "opportunity.transition", actor, opportunity_id=opp_id,
          frm=row["status"], to=new_status, reason=reason)
+    if new_status == "approved":
+        launch_business(conn, opp_id, actor=actor, reason=reason)
+
+
+def launch_business(conn: psycopg.Connection, opp_id: str, *, actor: str, reason: str = "") -> str:
+    """Oportunidad aprobada -> negocio en desarrollo + objetivo y tarea de plan para el CEO."""
+    from .. import orchestrator
+    from ..businesses import create_business
+
+    o = conn.execute("SELECT * FROM opportunities WHERE id=%s", (opp_id,)).fetchone()
+    bid = create_business(
+        conn, name=o["title"][:120], actor=actor, owner_id=str(o["owner_id"]),
+        opportunity_id=opp_id, description=o["summary"] or "", sector=o["category"],
+        budget_eur=float(o["capital_required_eur"] or 0), status="development",
+        objectives=["Primera venta real verificada", "Beneficio neto positivo"])
+    gid = orchestrator.create_goal(
+        conn, "ceo", f"Lanzar el negocio: {o['title'][:150]}",
+        success_criteria={"first_verified_sale": True}, business_id=bid)
+    orchestrator.create_task(
+        conn, gid, "business.plan",
+        {"business_id": bid, "opportunity_id": opp_id, "title": o["title"],
+         "summary": o["summary"], "approval_note": reason},
+        agent_id="ceo", key=f"business.plan|{bid}")
+    return bid
 
 
 def apply_scores(conn: psycopg.Connection, opp_id: str, dims: dict[str, Dim]) -> ScoreResult:

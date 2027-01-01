@@ -231,8 +231,8 @@ def opportunity_report(opp_id: str) -> dict[str, Any]:
                            "ORDER BY dimension", (opp_id,)).fetchall()
         items = c.execute(
             "SELECT title, url, source_id, published_at, collected_at, reliability, ai_generated "
-            "FROM raw_items WHERE id IN (SELECT unnest(evidence->'items')::text::bigint "
-            "FROM signals WHERE id = ANY(%s)) LIMIT 20", (o["signal_ids"],)).fetchall()
+            "FROM raw_items WHERE id IN (SELECT (jsonb_array_elements_text(evidence->'items'))"
+            "::bigint FROM signals WHERE id = ANY(%s)) LIMIT 20", (o["signal_ids"],)).fetchall()
         exps = c.execute("SELECT * FROM experiments WHERE opportunity_id=%s", (opp_id,)).fetchall()
         return {"opportunity": o, "scores": scores, "evidence": items, "experiments": exps}
 
@@ -381,3 +381,136 @@ def strategy_set(body: StrategyIn) -> dict[str, Any]:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return get_strategy(c)
+
+
+
+class BusinessIn(BaseModel):
+    name: str = Field(min_length=3, max_length=120)
+    description: str = Field(default="", max_length=4000)
+    sector: str | None = Field(default=None, max_length=80)
+    business_model: str | None = Field(default=None, max_length=120)
+    budget_eur: float = Field(default=0, ge=0, le=10_000_000)
+
+
+class TransitionIn(BaseModel):
+    status: str
+    reason: str = Field(min_length=5, max_length=1000)
+
+
+class InstructionIn(BaseModel):
+    message: str = Field(min_length=3, max_length=4000)
+
+
+@router.get("/portfolio")
+def portfolio_overview() -> dict[str, Any]:
+    from .businesses import portfolio
+    from .costs import summary
+    from .owners import current_owner
+
+    owner = current_owner()
+    with connect() as c:
+        biz = portfolio(c, owner)
+        active = [b for b in biz if b["status"] in ("operating", "optimizing", "scaling")]
+        building = [b for b in biz if b["status"] in
+                    ("research", "validation", "development", "ready_to_launch")]
+        opps = c.execute(
+            "SELECT status, count(*) AS n FROM opportunities WHERE owner_id=%s GROUP BY 1",
+            (owner,)).fetchall()
+        tasks = {r["status"]: r["n"] for r in c.execute(
+            "SELECT status, count(*) AS n FROM tasks WHERE owner_id=%s GROUP BY 1",
+            (owner,)).fetchall()}
+        decisions = c.execute(
+            "SELECT d.created_at, d.actor, d.decision, left(d.rationale, 200) AS rationale, "
+            "b.name AS business FROM decisions d LEFT JOIN businesses b ON b.id=d.business_id "
+            "WHERE d.owner_id=%s ORDER BY d.id DESC LIMIT 12", (owner,)).fetchall()
+        alerts = c.execute(
+            "SELECT ts, kind, payload FROM events WHERE kind IN ('budget.warning_80',"
+            "'budget.exceeded_100','task.failed','source.error','payment.unsupported_currency') "
+            "AND ts > now() - interval '7 days' ORDER BY id DESC LIMIT 10").fetchall()
+        pending = c.execute("SELECT count(*) AS n FROM approvals WHERE status='pending' "
+                            "AND owner_id=%s", (owner,)).fetchone()["n"]
+        return {
+            "businesses": biz,
+            "kpis": {
+                "active": len(active), "building": len(building),
+                "opportunities_open": sum(o["n"] for o in opps if o["status"] != "discarded"),
+                "revenue_eur": round(sum(b["revenue_eur"] for b in biz), 2),
+                "profit_eur": round(sum(b["profit_eur"] for b in biz), 2),
+                "tasks_done": tasks.get("done", 0),
+                "tasks_pending": sum(tasks.get(k, 0) for k in ("pending", "ready", "running",
+                                                               "awaiting_approval")),
+                "pending_approvals": pending,
+            },
+            "costs": summary(c),
+            "opportunities_by_status": opps,
+            "decisions": decisions,
+            "alerts": alerts,
+        }
+
+
+@router.post("/businesses")
+def business_create(body: BusinessIn) -> dict[str, str]:
+    from .businesses import create_business
+    from .owners import current_owner
+
+    with connect() as c:
+        return {"id": create_business(c, actor="user", owner_id=current_owner(),
+                                      **body.model_dump())}
+
+
+@router.get("/businesses/{bid}")
+def business_detail(bid: str) -> dict[str, Any]:
+    from .businesses import pnl
+    from .owners import current_owner
+
+    with connect() as c:
+        b = c.execute("SELECT * FROM businesses WHERE id=%s AND owner_id=%s",
+                      (bid, current_owner())).fetchone()
+        if not b:
+            raise HTTPException(404, "Negocio no encontrado")
+        return {
+            "business": b, "pnl": pnl(c, bid),
+            "products": c.execute("SELECT * FROM products WHERE business_id=%s ORDER BY created_at",
+                                  (bid,)).fetchall(),
+            "experiments": c.execute(
+                "SELECT e.*, (SELECT json_object_agg(metric, v) FROM (SELECT metric, sum(value) v "
+                "FROM experiment_metrics WHERE experiment_id=e.id GROUP BY metric) m) AS totals "
+                "FROM experiments e WHERE e.opportunity_id=%s ORDER BY e.started_at DESC",
+                (b["opportunity_id"],)).fetchall() if b["opportunity_id"] else [],
+            "decisions": c.execute("SELECT * FROM decisions WHERE business_id=%s ORDER BY id DESC "
+                                   "LIMIT 50", (bid,)).fetchall(),
+            "tasks": c.execute(
+                "SELECT t.id, t.type, t.agent_id, t.status, t.created_at FROM tasks t "
+                "JOIN goals g ON g.id=t.goal_id WHERE g.business_id=%s ORDER BY t.created_at DESC "
+                "LIMIT 50", (bid,)).fetchall(),
+        }
+
+
+@router.post("/businesses/{bid}/transition")
+def business_transition(bid: str, body: TransitionIn) -> dict[str, str]:
+    from .businesses import transition
+    from .owners import current_owner
+
+    with connect() as c:
+        try:
+            transition(c, bid, body.status, actor="user", reason=body.reason,
+                       owner_id=current_owner())
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+    return {"status": body.status}
+
+
+@router.post("/businesses/{bid}/instruct")
+def business_instruct(bid: str, body: InstructionIn) -> dict[str, str]:
+    """Instrucción del usuario al CEO sobre un negocio concreto."""
+    from .owners import current_owner
+
+    with connect() as c:
+        if not c.execute("SELECT 1 FROM businesses WHERE id=%s AND owner_id=%s",
+                         (bid, current_owner())).fetchone():
+            raise HTTPException(404, "Negocio no encontrado")
+        gid = orchestrator.create_goal(c, "user", body.message, business_id=bid)
+        tid, _ = orchestrator.create_task(c, gid, "ceo.plan",
+                                          {"message": body.message, "business_id": bid},
+                                          agent_id="ceo")
+    return {"goal_id": gid, "task_id": tid}
