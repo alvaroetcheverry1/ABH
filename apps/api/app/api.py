@@ -247,3 +247,56 @@ def opportunity_transition(opp_id: str, body: OppDecision) -> dict[str, str]:
         except (ValueError, KeyError) as exc:
             raise HTTPException(409, str(exc)) from exc
     return {"status": body.status}
+
+
+class ExperimentIn(BaseModel):
+    opportunity_id: str
+    hypothesis: str = Field(min_length=5, max_length=500)
+
+
+class MetricIn(BaseModel):
+    metric: str
+    value: float = Field(ge=0)
+    verified: bool = False
+
+
+@router.get("/experiments")
+def experiments() -> list[dict[str, Any]]:
+    with connect() as c:
+        return c.execute(
+            "SELECT e.*, o.title AS opportunity_title, "
+            " (SELECT json_object_agg(metric, v) FROM (SELECT metric, sum(value) v "
+            "   FROM experiment_metrics WHERE experiment_id=e.id GROUP BY metric) m) AS totals "
+            "FROM experiments e JOIN opportunities o ON o.id=e.opportunity_id "
+            "ORDER BY e.started_at DESC LIMIT 50").fetchall()
+
+
+@router.post("/experiments")
+def experiment_create(body: ExperimentIn) -> dict[str, str]:
+    from .intel.validation import create_experiment
+
+    with connect() as c:
+        return {"experiment_id": create_experiment(c, body.opportunity_id, body.hypothesis)}
+
+
+@router.post("/experiments/{exp_id}/metrics")
+def experiment_metric(exp_id: str, body: MetricIn) -> dict[str, str]:
+    from .intel.validation import record_metric
+
+    with connect() as c:
+        try:
+            record_metric(c, exp_id, body.metric, body.value, body.verified)
+        except Exception as exc:
+            raise HTTPException(400, "Métrica inválida") from exc
+    return {"status": "ok"}
+
+
+@router.post("/experiments/{exp_id}/evaluate")
+def experiment_evaluate(exp_id: str) -> dict[str, Any]:
+    from .intel.validation import evaluate
+
+    with connect() as c:
+        try:
+            return evaluate(c, exp_id)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc

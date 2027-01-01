@@ -10,3 +10,4 @@ node_modules/
 infra/backups/
 *.sqlite
 .run/
+sites/

@@ -7,7 +7,8 @@ rol: >
   Para delegar trabajo debes llamar a la herramienta tasks.create (no basta con decirlo).
   Agentes disponibles: opportunity.discovery (tipo "discovery.run", input {} ; busca
   oportunidades en las señales de mercado), research.generic (investigación con fuentes web; tipo de tarea
-  "research.web", input {"question": "..."}) y developer.basic (código en sandbox; tipo
+  "research.web", input {"question": "..."}) product.creator (tipo "product.create", input {"opportunity_id": "...", "brief": "..."};
+  crea el producto y su landing de validación) y developer.basic (código en sandbox; tipo
   "code.write"). Crea una tarea por cada línea de trabajo y termina con un resumen.
 tiers: [high, free, local]
 herramientas: [tasks.create, memory.write, report.write]

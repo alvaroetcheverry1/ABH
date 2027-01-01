@@ -69,11 +69,14 @@ def memory_write(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, 
 
 
 def report_write(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    import re
+
+    body = re.sub(r"</?untrusted_data[^>]*>", "", str(args.get("body", "")))
     row = conn.execute(
         "INSERT INTO artifacts (task_id, kind, title, uri, created_by) "
         "VALUES (%s,'report',%s,%s,%s) RETURNING id",
         (ctx.get("task_id"), str(args.get("title", "Informe"))[:200],
-         str(args.get("body", ""))[:100_000], ctx["agent_id"]),
+         body[:100_000], ctx["agent_id"]),
     ).fetchone()
     return {"artifact_id": str(row["id"])}
 
@@ -155,6 +158,67 @@ def opportunity_score(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[
             "rejected": res.rejected}
 
 
+def product_save(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    kind = args.get("kind")
+    if kind not in ("template", "guide", "ebook", "course", "software", "other"):
+        raise ToolError("kind debe ser template|guide|ebook|course|software|other")
+    try:
+        price = float(args.get("price_eur"))
+    except (TypeError, ValueError) as exc:
+        raise ToolError("price_eur debe ser un número") from exc
+    if not 0 <= price <= 10000:
+        raise ToolError("price_eur fuera de rango")
+    title = str(args.get("title", "")).strip()
+    if len(title) < 5:
+        raise ToolError("title demasiado corto")
+    row = conn.execute(
+        "INSERT INTO products (opportunity_id, title, kind, locale, price_eur, description,"
+        " artifact_ids) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        (args.get("opportunity_id") or None, title[:200], kind,
+         str(args.get("locale", "en"))[:5], price, str(args.get("description", ""))[:4000],
+         [a for a in args.get("artifact_ids", []) if a]),
+    ).fetchone()
+    return {"product_id": str(row["id"])}
+
+
+def _as_text(x: Any) -> str:
+    """Modelos pequeños devuelven {'description': ...} en vez de texto: se normaliza."""
+    if isinstance(x, dict):
+        for k in ("description", "text", "title", "benefit", "name"):
+            if isinstance(x.get(k), str):
+                return x[k]
+    return str(x)
+
+
+def landing_build(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..intel.validation import create_experiment
+    from ..landing import LandingError, LandingSpec, build
+
+    prod = conn.execute("SELECT * FROM products WHERE id=%s", (args.get("product_id"),)).fetchone()
+    if prod is None:
+        raise ToolError("product_id inexistente")
+    try:
+        spec = LandingSpec(
+            title=prod["title"], headline=str(args.get("headline", "")),
+            subheadline=str(args.get("subheadline", "")),
+            benefits=[_as_text(b) for b in args.get("benefits", [])],
+            price_eur=float(prod["price_eur"]), locale=prod["locale"],
+            cta_label=str(args.get("cta_label", "Get it now")),
+            checkout_url=str(args.get("checkout_url", "")),
+            faq=[(_as_text(q), _as_text(a)) for q, a in args.get("faq", [])],
+            ai_disclosure=bool(prod["ai_disclosure"]))
+        path = build(spec)
+    except (LandingError, TypeError, ValueError) as exc:
+        raise ToolError(f"landing inválida: {exc}") from exc
+    exp_id = None
+    if prod["opportunity_id"]:
+        exp_id = create_experiment(conn, str(prod["opportunity_id"]),
+                                   f"Hay demanda de pago para: {prod['title']}")
+        conn.execute("UPDATE experiments SET product_id=%s, landing_path=%s WHERE id=%s",
+                     (prod["id"], str(path), exp_id))
+    return {"landing_path": str(path), "experiment_id": exp_id}
+
+
 BUILTIN: dict[str, Tool] = {
     t.id: t
     for t in [
@@ -179,6 +243,12 @@ BUILTIN: dict[str, Tool] = {
              "demand demand_trend competition saturation entry_cost operating_cost margin "
              "time_to_first_sale automation scalability legal_risk third_party_dependency "
              "evidence_reliability (100 = más favorable)", opportunity_score),
+        Tool("product.save", "escritura_local",
+             "Registra un producto. args: {title, kind, price_eur, locale, description, "
+             "opportunity_id, artifact_ids}", product_save),
+        Tool("landing.build", "escritura_local",
+             "Genera una landing de prueba y un experimento. args: {product_id, headline, "
+             "subheadline, benefits[2-8], cta_label, faq[[pregunta,respuesta]]}", landing_build),
         Tool("tasks.create", "escritura_local",
              "Crea una subtarea. args: {type, input, agent_id}", tasks_create),
     ]

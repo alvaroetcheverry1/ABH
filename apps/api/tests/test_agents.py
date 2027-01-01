@@ -192,7 +192,7 @@ def test_discovery_agent_creates_and_scores_opportunity(conn, manifests):
         j(action="final", output={"summary": "nada"}),  # sin actuar: debe rechazarse
         j(action="tool", tool="intel.signals", args={"limit": 5}),
         j(action="tool", tool="opportunity.create",
-          args={"title": "Plantillas de facturación para freelancers", "category": "templates"}),
+          args={"title": "Zz unit-test opportunity alpha", "category": "templates"}),
         j(action="final", output={"summary": "sin puntuar"}),  # debe exigir puntuar
         j(action="tool", tool="opportunity.score", args={
             "opportunity_id": "__OPP__",
@@ -206,7 +206,7 @@ def test_discovery_agent_creates_and_scores_opportunity(conn, manifests):
             nonlocal oid
             if oid is None:
                 row = conn.execute("SELECT id FROM opportunities WHERE title LIKE "
-                                   "'Plantillas de fact%'").fetchone()
+                                   "'Zz unit-test opp%'").fetchone()
                 oid = str(row["id"]) if row else None
             res = super().complete(conn, messages, tiers, **kw)
             if oid:
@@ -215,7 +215,7 @@ def test_discovery_agent_creates_and_scores_opportunity(conn, manifests):
 
     r.__class__ = Patch
     assert execute_next(conn, r, manifests["opportunity.discovery"]) == "done"
-    n = conn.execute("SELECT count(*) AS n FROM opportunities WHERE title LIKE 'Plantillas de fact%'"
+    n = conn.execute("SELECT count(*) AS n FROM opportunities WHERE title LIKE 'Zz unit-test opp%'"
                      ).fetchone()["n"]
     assert n == 1
 
