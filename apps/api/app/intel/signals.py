@@ -70,13 +70,22 @@ def strength(st: TopicStat) -> float:
 
 
 def detect_signals(conn: psycopg.Connection, min_items: int = 2) -> list[dict]:
-    """Recalcula las señales de tendencia del día. Devuelve las creadas, ordenadas por fuerza."""
+    """Recalcula las señales del día (tendencias y dolores). Devuelve las de tendencia."""
+    trends = _detect(conn, "trend", min_items)
+    _detect(conn, "pain", min_items)
+    return trends
+
+
+def _detect(conn: psycopg.Connection, kind: str, min_items: int = 2) -> list[dict]:
+    """Señales de un tipo. 'pain' usa solo las fuentes marcadas signal_kind=pain en su config."""
+    pain_filter = "=" if kind == "pain" else "IS DISTINCT FROM"
     rows = conn.execute(
-        """
-        SELECT id, source_id, title, metadata, reliability, ai_generated,
-               COALESCE(published_at, collected_at) AS ts
-        FROM raw_items
-        WHERE COALESCE(published_at, collected_at) >= now() - make_interval(days => %s)
+        f"""
+        SELECT r.id, r.source_id, r.title, r.metadata, r.reliability, r.ai_generated,
+               COALESCE(r.published_at, r.collected_at) AS ts
+        FROM raw_items r JOIN sources s ON s.id = r.source_id
+        WHERE COALESCE(r.published_at, r.collected_at) >= now() - make_interval(days => %s)
+          AND (s.config->>'signal_kind') {pain_filter} 'pain'
         """, (WINDOW_DAYS * 2,)).fetchall()
     cutoff = conn.execute("SELECT now() - make_interval(days => %s) AS c",
                           (WINDOW_DAYS,)).fetchone()["c"]
@@ -91,8 +100,8 @@ def detect_signals(conn: psycopg.Connection, min_items: int = 2) -> list[dict]:
             else:
                 st.prev_items += 1
 
-    conn.execute("DELETE FROM signals WHERE kind='trend' AND item_id IS NULL "
-                 "AND created_at::date = now()::date")
+    conn.execute("DELETE FROM signals WHERE kind=%s AND item_id IS NULL "
+                 "AND created_at::date = now()::date", (kind,))
     # Sin historial previo no se puede afirmar crecimiento: se marca y se penaliza la fuerza.
     n_prev = sum(1 for r in rows if r["ts"] < cutoff)
     baseline = n_prev >= MIN_BASELINE_ITEMS
@@ -114,8 +123,8 @@ def detect_signals(conn: psycopg.Connection, min_items: int = 2) -> list[dict]:
               "engagement": st.engagement}
         row = conn.execute(
             "INSERT INTO signals (kind, topic, strength, classification, evidence) "
-            "VALUES ('trend',%s,%s,%s,%s) RETURNING id",
-            (st.topic, sg, cls, json.dumps(ev))).fetchone()
+            "VALUES (%s,%s,%s,%s,%s) RETURNING id",
+            (kind, st.topic, sg, cls, json.dumps(ev))).fetchone()
         created.append({"id": row["id"], "topic": st.topic, "strength": sg,
                         "classification": cls, **ev})
     return sorted(created, key=lambda x: -x["strength"])

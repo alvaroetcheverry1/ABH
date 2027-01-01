@@ -112,18 +112,30 @@ def sandbox_run(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, A
 
 def intel_signals(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
     rows = conn.execute(
-        "SELECT id, topic, strength, classification, evidence FROM signals "
-        "WHERE kind='trend' AND created_at::date = (SELECT max(created_at::date) FROM signals WHERE kind='trend') "
+        "SELECT id, kind, topic, strength, classification, evidence FROM signals "
+        "WHERE kind IN ('trend','pain') AND created_at::date = (SELECT max(created_at::date) FROM signals WHERE kind='trend') "
         "ORDER BY strength DESC LIMIT %s", (min(int(args.get("limit", 25)), 50),)).fetchall()
     out = []
     for r in rows:
         titles = conn.execute(
             "SELECT title, url, source_id FROM raw_items WHERE id = ANY(%s) LIMIT 3",
             (r["evidence"].get("items", [])[:3],)).fetchall()
-        out.append({"signal_id": r["id"], "topic": r["topic"], "strength": float(r["strength"]),
+        out.append({"signal_id": r["id"], "kind": r["kind"], "topic": r["topic"], "strength": float(r["strength"]),
                     "class": r["classification"], "sources": r["evidence"].get("sources"),
                     "baseline": r["evidence"].get("baseline"), "examples": titles})
     return out
+
+
+def intel_pain_items(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    """Publicaciones en bruto de fuentes de quejas/peticiones, ordenadas por interacción."""
+    rows = conn.execute(
+        "SELECT r.source_id, r.title, r.url, left(r.content, 300) AS text, "
+        " COALESCE((r.metadata->>'score')::int, 0) AS score, "
+        " COALESCE((r.metadata->>'comments')::int, 0) AS comments, r.published_at "
+        "FROM raw_items r JOIN sources s ON s.id = r.source_id "
+        "WHERE s.config->>'signal_kind' = 'pain' AND r.collected_at >= now() - interval '30 days' "
+        "ORDER BY score DESC LIMIT %s", (min(int(args.get("limit", 20)), 40),)).fetchall()
+    return rows
 
 
 def learnings_read(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
@@ -285,7 +297,12 @@ BUILTIN: dict[str, Tool] = {
              "Ejecuta Python en un sandbox sin red. args: {code}", sandbox_run,
              untrusted_output=True),
         Tool("intel.signals", "lectura",
-             "Señales de tendencia de hoy. args: {limit}", intel_signals, untrusted_output=True),
+             "Señales de hoy: kind=trend (tendencias) y kind=pain (quejas y problemas reales de "
+             "usuarios; prioriza estas para encontrar dolor por el que se paga). args: {limit}", intel_signals, untrusted_output=True),
+        Tool("intel.pain_items", "lectura",
+             "Publicaciones reales de personas con problemas o peticiones (Ask HN, Stack Exchange), "
+             "ordenadas por interacción. Úsalas como evidencia de dolor real. args: {limit}",
+             intel_pain_items, untrusted_output=True),
         Tool("learnings.read", "lectura",
              "Aprendizajes de negocios anteriores (fallos y patrones). args: {category}",
              learnings_read),

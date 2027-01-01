@@ -15,6 +15,14 @@ DEFAULT_SOURCES = [
      "Feed RSS público de Lobsters."),
     ("producthunt.feed", "rss", {"url": "https://www.producthunt.com/feed", "limit": 40}, 240,
      0.6, "Feed público. Revisar términos antes de uso comercial."),
+    ("hn.pain", "hn_pain", {"signal_kind": "pain", "days": 14, "min_points": 5, "queries": [
+        "looking for a tool", "alternative to", "frustrated with", "how do you handle",
+        "is there a service", "would pay for", "pain point", "too expensive"]}, 360, 0.6,
+     "API pública de Hacker News (Algolia). Quejas y peticiones en Ask HN."),
+    ("stackexchange.pain", "stackexchange", {"signal_kind": "pain", "days": 30, "limit": 25,
+                                             "sites": ["webmasters", "graphicdesign", "pm", "money",
+                                                       "writing", "ux"]}, 720, 0.6,
+     "API pública de Stack Exchange. Preguntas más votadas: problemas recurrentes."),
 ]
 
 

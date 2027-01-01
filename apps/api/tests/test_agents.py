@@ -225,3 +225,16 @@ def test_opportunity_score_tool_validates_input(conn):
 
     with pytest.raises(ToolError):
         BUILTIN["opportunity.score"].fn(conn, {"opportunity_id": "x", "dimensions": 5}, {})
+
+
+def test_pain_items_tool_only_reads_pain_sources(conn):
+    from app.intel.connectors import Item
+    from app.intel.ingest import ingest_items
+
+    conn.execute("INSERT INTO sources (id, kind, reliability, config) VALUES "
+                 "('pi1','rss',0.6,'{\"signal_kind\":\"pain\"}'), ('pi2','rss',0.6,'{}')")
+    ingest_items(conn, "pi1", [Item("a", "Queja real zzunico", "u", "", None, {"score": 9999})])
+    ingest_items(conn, "pi2", [Item("b", "Noticia normal zzunico", "u", "", None, {"score": 99999})])
+    out = BUILTIN["intel.pain_items"].fn(conn, {"limit": 40}, {})
+    titles = [r["title"] for r in out]
+    assert "Queja real zzunico" in titles and "Noticia normal zzunico" not in titles

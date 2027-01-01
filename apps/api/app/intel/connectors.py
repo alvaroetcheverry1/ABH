@@ -126,7 +126,66 @@ def github_new_repos(config: dict[str, Any], client: httpx.Client | None = None)
     return parse_github_repos(r.json())
 
 
+# ---- Hacker News vía Algolia (API pública, sin clave): quejas y peticiones en "Ask HN" ---------
+def parse_algolia(data: dict[str, Any]) -> list[Item]:
+    out = []
+    for h in data.get("hits", []):
+        title = h.get("title") or h.get("story_title")
+        if not title or not h.get("objectID"):
+            continue
+        out.append(Item(
+            str(h["objectID"]), title, f"https://news.ycombinator.com/item?id={h['objectID']}",
+            (h.get("story_text") or "")[:1500], _parse_date(h.get("created_at", "")),
+            {"score": h.get("points") or 0, "comments": h.get("num_comments") or 0}))
+    return out
+
+
+def hn_pain(config: dict[str, Any], client: httpx.Client | None = None) -> list[Item]:
+    from datetime import timedelta
+
+    since = int((datetime.now(UTC) - timedelta(days=int(config.get("days", 14)))).timestamp())
+    seen: dict[str, Item] = {}
+    for q in config.get("queries", [])[:10]:
+        r = _get("https://hn.algolia.com/api/v1/search", client,
+                 params={"query": q, "tags": "ask_hn", "hitsPerPage": 20,
+                         "numericFilters": f"created_at_i>{since},points>{int(config.get('min_points', 5))}"})
+        for it in parse_algolia(r.json()):
+            seen.setdefault(it.external_id, it)
+    return list(seen.values())
+
+
+# ---- Stack Exchange (API pública; sin clave hay un límite diario bajo) ---------------------
+def parse_stackexchange(data: dict[str, Any], site: str) -> list[Item]:
+    import html as _html
+
+    out = []
+    for q in data.get("items", []):
+        out.append(Item(
+            f"{site}:{q['question_id']}", _html.unescape(q.get("title", "")), q.get("link"),
+            "", datetime.fromtimestamp(q["creation_date"], UTC) if q.get("creation_date") else None,
+            {"score": q.get("score", 0), "comments": q.get("answer_count", 0),
+             "views": q.get("view_count", 0), "tags": q.get("tags", []), "site": site}))
+    return [i for i in out if i.title]
+
+
+def stackexchange(config: dict[str, Any], client: httpx.Client | None = None) -> list[Item]:
+    from datetime import timedelta
+
+    since = int((datetime.now(UTC) - timedelta(days=int(config.get("days", 30)))).timestamp())
+    items: list[Item] = []
+    for site in config.get("sites", [])[:8]:
+        params = {"order": "desc", "sort": "votes", "site": site, "fromdate": since,
+                  "pagesize": int(config.get("limit", 25))}
+        if config.get("key"):
+            params["key"] = config["key"]
+        items += parse_stackexchange(_get("https://api.stackexchange.com/2.3/questions", client,
+                                          params=params).json(), site)
+    return items
+
+
 CONNECTORS: dict[str, Callable[..., list[Item]]] = {
+    "hn_pain": hn_pain,
+    "stackexchange": stackexchange,
     "hackernews": hackernews,
     "rss": rss,
     "github_new_repos": github_new_repos,

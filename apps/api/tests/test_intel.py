@@ -120,3 +120,37 @@ def test_capital_opportunity_needs_human_approval_and_is_not_auto_discarded(conn
     with pytest.raises(ValueError, match="solo una persona"):
         pl.transition(conn, oid, "approved", actor="ceo")
     pl.transition(conn, oid, "approved", actor="user")
+
+
+ALGOLIA = {"hits": [
+    {"objectID": "77", "title": "Ask HN: Any alternative to X for invoicing?", "story_text": "too expensive",
+     "points": 42, "num_comments": 30, "created_at": "2026-12-20T10:00:00.000Z"},
+    {"objectID": "", "title": "sin id"}, {"objectID": "78", "title": None}]}
+SE = {"items": [{"question_id": 5, "title": "How do I price &amp; quote freelance work?",
+                 "link": "https://x/q/5", "score": 120, "answer_count": 9, "view_count": 50000,
+                 "creation_date": 1766000000, "tags": ["pricing"]}]}
+
+
+def test_parse_algolia_and_stackexchange():
+    a = cn.parse_algolia(ALGOLIA)
+    assert [i.external_id for i in a] == ["77"] and a[0].metadata["score"] == 42
+    s = cn.parse_stackexchange(SE, "pm")
+    assert s[0].title == "How do I price & quote freelance work?" and s[0].external_id == "pm:5"
+    assert s[0].metadata["views"] == 50000
+
+
+def test_pain_sources_are_separated_from_trends(conn):
+    conn.execute("INSERT INTO sources (id, kind, reliability, config) VALUES "
+                 "('p1','rss',0.6,'{\"signal_kind\":\"pain\"}'), ('p2','rss',0.6,'{\"signal_kind\":\"pain\"}'),"
+                 "('t1','rss',0.6,'{}')")
+    ingest_items(conn, "p1", [cn.Item("1", "Invoicing software too expensive for freelancers")])
+    ingest_items(conn, "p2", [cn.Item("2", "Freelancers hate invoicing software pricing")])
+    ingest_items(conn, "t1", [cn.Item("3", "Invoicing software roundup"),
+                              cn.Item("4", "Another invoicing software review")])
+    from app.intel import signals as sg
+    trends = sg.detect_signals(conn)
+    pain = conn.execute("SELECT topic, evidence FROM signals WHERE kind='pain' "
+                        "AND created_at::date=now()::date").fetchall()
+    assert any(p["topic"] == "invoicing software" or "freelancers" in p["topic"] for p in pain)
+    assert all(set(p["evidence"]["sources"]) <= {"p1", "p2"} for p in pain)
+    assert all(not set(t["sources"]) & {"p1", "p2"} for t in trends)

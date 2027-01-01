@@ -203,6 +203,10 @@ def intel_overview() -> dict[str, Any]:
             "SELECT id, topic, strength, classification, evidence FROM signals "
             "WHERE kind='trend' AND created_at::date = (SELECT max(created_at::date) FROM signals WHERE kind='trend') ORDER BY strength DESC LIMIT 40"
         ).fetchall()
+        pain = c.execute(
+            "SELECT id, topic, strength, classification, evidence FROM signals "
+            "WHERE kind='pain' AND created_at::date = (SELECT max(created_at::date) FROM signals "
+            "WHERE kind='pain') ORDER BY strength DESC LIMIT 25").fetchall()
         classes = c.execute(
             "SELECT classification, count(*) AS n FROM signals WHERE kind='trend' "
             "AND created_at::date = (SELECT max(created_at::date) FROM signals WHERE kind='trend') GROUP BY 1").fetchall()
@@ -213,7 +217,7 @@ def intel_overview() -> dict[str, Any]:
             "created_at DESC LIMIT 50").fetchall()
         by_status = c.execute(
             "SELECT status, count(*) AS n FROM opportunities GROUP BY 1").fetchall()
-        return {"sources": sources, "signals": signals, "classes": classes,
+        return {"sources": sources, "signals": signals, "pain": pain, "classes": classes,
                 "opportunities": opps, "by_status": by_status}
 
 

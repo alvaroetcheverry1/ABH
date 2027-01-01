@@ -29,7 +29,7 @@ Las claves de Gemini, OpenRouter y OpenAI se pegaron en la conversación y se co
 
 - [x] **6. Cuenta de GitHub** con el mismo Gmail, y un repositorio **privado** para el proyecto.
       Dónde: https://github.com/new. Luego me das la URL y te indico cómo subir el código.
-- [ ] **7. Reddit: app de API** (script app, solo lectura). Dónde: https://www.reddit.com/prefs/apps.
+- [x] **7. (ANULADA) Reddit: app de API.** Reddit cerró el acceso nuevo a su API (31-oct-2026). Sustituido por Hacker News (Algolia) y Stack Exchange, que no necesitan cuenta. ~~Reddit: app de API~~ (script app, solo lectura). Dónde: https://www.reddit.com/prefs/apps.
       En `.env`: `REDDIT_CLIENT_ID=` y `REDDIT_CLIENT_SECRET=`. Lee antes los términos de uso de la API.
 - [ ] **8. Product Hunt: token de desarrollador.** Dónde: https://www.producthunt.com/v2/oauth/applications.
       En `.env`: `PRODUCTHUNT_TOKEN=`.
