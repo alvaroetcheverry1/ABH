@@ -176,14 +176,15 @@ def handle_stripe_event(conn: psycopg.Connection, event: dict[str, Any]) -> dict
                  currency=obj.get("currency"))
             return {"status": "ignored", "reason": "moneda no soportada"}
         exp_id = obj.get("client_reference_id") or (obj.get("metadata") or {}).get("experiment_id")
-        if exp_id and not conn.execute("SELECT 1 FROM experiments WHERE id::text=%s",
-                                       (str(exp_id),)).fetchone():
-            exp_id = None
+        if not exp_id or not conn.execute("SELECT 1 FROM experiments WHERE id::text=%s",
+                                          (str(exp_id),)).fetchone():
+            # Venta de la cuenta de Stripe que no viene de una landing del sistema: no es nuestra.
+            return {"status": "ignored", "reason": "venta ajena al sistema"}
         sid = str(obj["id"])
         row = conn.execute(
-            "INSERT INTO payment_events (provider, event_id, event_name, experiment_id, amount_eur)"
-            " VALUES ('stripe',%s,'paid',%s,%s) ON CONFLICT DO NOTHING RETURNING id",
-            (sid, exp_id, amount)).fetchone()
+            "INSERT INTO payment_events (provider, event_id, event_name, experiment_id, amount_eur,"
+            " payment_ref) VALUES ('stripe',%s,'paid',%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id",
+            (sid, exp_id, amount, obj.get("payment_intent"))).fetchone()
         if row is None:
             return {"status": "duplicate"}
         src = f"stripe:{sid}"
@@ -205,6 +206,11 @@ def handle_stripe_event(conn: psycopg.Connection, event: dict[str, Any]) -> dict
     if etype == "charge.refunded":
         if str(obj.get("currency", "")).lower() != "eur":
             return {"status": "ignored", "reason": "moneda no soportada"}
+        sale = conn.execute(
+            "SELECT experiment_id FROM payment_events WHERE provider='stripe' AND event_name='paid' "
+            "AND payment_ref=%s", (obj.get("payment_intent"),)).fetchone()
+        if not obj.get("payment_intent") or sale is None:
+            return {"status": "ignored", "reason": "reembolso de una venta ajena al sistema"}
         cumulative = int(obj.get("amount_refunded", 0))
         charge = str(obj["id"])
         prev = conn.execute(
@@ -220,8 +226,10 @@ def handle_stripe_event(conn: psycopg.Connection, event: dict[str, Any]) -> dict
             (f"{charge}:{cumulative}", delta)).fetchone()
         if row is None:
             return {"status": "duplicate"}
-        conn.execute("INSERT INTO ledger_entries (kind, amount_eur, source, verified) "
-                     "VALUES ('refund',%s,%s,true)", (-delta, f"stripe:{charge}"))
+        biz = business_for_experiment(conn, str(sale["experiment_id"]) if sale["experiment_id"]
+                                      else None)
+        conn.execute("INSERT INTO ledger_entries (kind, amount_eur, source, verified, business_id) "
+                     "VALUES ('refund',%s,%s,true,%s)", (-delta, f"stripe:{charge}", biz))
         emit(conn, "payment.refunded", "payments", provider="stripe", amount_eur=delta)
         return {"status": "recorded", "event": "refunded", "amount_eur": delta}
 

@@ -75,7 +75,7 @@ if __name__ == "__main__":
         extra = stripe_excess(env["STRIPE_API_KEY"])
         if extra:
             print("AVISO Stripe: la clave tiene permisos de más (lectura de: "
-                  + ", ".join(e.split("?")[0] for e in extra) + "). Solo necesita Products, Prices "
-                  "y Payment Links.")
+                  + ", ".join(e.split("?")[0] for e in extra) + "). Solo necesita escritura en Products, Prices "
+                  "y Payment Links, y lectura de Events.")
         else:
             print("Stripe: permisos mínimos correctos.")

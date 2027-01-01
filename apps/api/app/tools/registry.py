@@ -291,6 +291,52 @@ def _as_text(x: Any) -> str:
     return str(x)
 
 
+def product_build_files(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    """Genera el entregable real: PDF desde el texto del producto o Excel desde una especificación."""
+    from ..product_files import (
+        FileError,
+        delivery_dir,
+        markdown_to_pdf,
+        new_token,
+        spec_to_xlsx,
+        write_delivery_page,
+    )
+
+    prod = conn.execute("SELECT * FROM products WHERE id=%s", (args.get("product_id"),)).fetchone()
+    if prod is None:
+        raise ToolError("product_id inexistente")
+    fmt = args.get("format")
+    token = prod["delivery_token"] or new_token()
+    folder = delivery_dir(prod["title"], token)
+    base = slug_file(prod["title"])
+    try:
+        if fmt == "pdf":
+            art = conn.execute("SELECT uri FROM artifacts WHERE id = ANY(%s) AND kind='report' "
+                               "ORDER BY created_at DESC LIMIT 1",
+                               (prod["artifact_ids"] or [],)).fetchone()
+            body = str(args.get("content") or (art["uri"] if art else ""))
+            name = f"{base}.pdf"
+            markdown_to_pdf(prod["title"], body, folder / name, bool(prod["ai_disclosure"]))
+        elif fmt == "xlsx":
+            name = f"{base}.xlsx"
+            spec_to_xlsx(args.get("xlsx_spec") or {}, folder / name)
+        else:
+            raise ToolError("format debe ser pdf o xlsx")
+    except FileError as exc:
+        raise ToolError(str(exc)) from exc
+    files = sorted({*(prod["files"] or []), name})
+    write_delivery_page(folder, prod["title"], files, prod["locale"])
+    conn.execute("UPDATE products SET files=%s, delivery_token=%s WHERE id=%s",
+                 (json.dumps(files), token, prod["id"]))
+    return {"files": files, "size_kb": round((folder / name).stat().st_size / 1024, 1)}
+
+
+def slug_file(title: str) -> str:
+    from ..landing import slugify
+
+    return slugify(title)[:50]
+
+
 def landing_build(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
     from ..intel.validation import create_experiment
     from ..landing import LandingError, LandingSpec, build
@@ -369,6 +415,11 @@ BUILTIN: dict[str, Tool] = {
         Tool("product.save", "escritura_local",
              "Registra un producto. args: {title, kind, price_eur, locale, description, "
              "opportunity_id, artifact_ids}", product_save),
+        Tool("product.build_files", "escritura_local",
+             "Genera el archivo que recibe el comprador. args: {product_id, format: pdf|xlsx, "
+             "content (texto markdown completo para pdf; si se omite usa el informe enlazado), "
+             "xlsx_spec: {sheets:[{name, columns:[..], rows:[[..]], widths:[..]}]} para xlsx}",
+             product_build_files),
         Tool("landing.build", "escritura_local",
              "Genera una landing de prueba y un experimento. args: {product_id, headline, "
              "subheadline, benefits[2-8], cta_label, faq[[pregunta,respuesta]]}", landing_build),

@@ -41,7 +41,7 @@ def _post(path: str, data: dict[str, Any], key: str) -> dict[str, Any]:
 
 
 def create_payment_link(title: str, price_eur: float, experiment_id: str,
-                        poster=_post) -> dict[str, Any]:
+                        poster=_post, success_url: str | None = None) -> dict[str, Any]:
     key = os.environ.get("STRIPE_API_KEY", "")
     if not key:
         raise StripeError("Falta STRIPE_API_KEY")
@@ -52,9 +52,14 @@ def create_payment_link(title: str, price_eur: float, experiment_id: str,
                      key)
     price = poster("prices", {"product": product["id"], "currency": "eur",
                               "unit_amount": round(price_eur * 100)}, key)
-    link = poster("payment_links", {"line_items[0][price]": price["id"],
-                                    "line_items[0][quantity]": 1,
-                                    "metadata[experiment_id]": experiment_id}, key)
+    data = {"line_items[0][price]": price["id"], "line_items[0][quantity]": 1,
+            "metadata[experiment_id]": experiment_id, "metadata[source]": "abe"}
+    if success_url:  # tras pagar, el comprador va directo a su descarga
+        if not success_url.startswith("https://"):
+            raise StripeError("La URL de entrega debe ser https")
+        data["after_completion[type]"] = "redirect"
+        data["after_completion[redirect][url]"] = success_url
+    link = poster("payment_links", data, key)
     # client_reference_id llega en el evento y permite atribuir la venta al experimento
     url = f"{link['url']}?client_reference_id={urllib.parse.quote(experiment_id)}"
     return {"url": url, "live": mode == "live", "payment_link_id": link["id"]}

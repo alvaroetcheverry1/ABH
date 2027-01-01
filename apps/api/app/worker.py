@@ -78,6 +78,24 @@ def schedule_reviews() -> None:
                                      key=f"review|{oid}")
 
 
+_last_poll = 0.0
+
+
+def stripe_tick() -> None:
+    """Cada 5 minutos: ventas y reembolsos de Stripe (sin necesidad de dirección pública)."""
+    global _last_poll
+    from .stripe_poll import INTERVAL_S, poll
+
+    if time.monotonic() - _last_poll < INTERVAL_S:
+        return
+    _last_poll = time.monotonic()
+    try:
+        with connect() as c:
+            poll(c)
+    except Exception:
+        log.exception("Consulta a Stripe fallida")
+
+
 def maintenance_tick() -> None:
     """Tareas periódicas baratas y deterministas: alertas de coste y aprendizajes."""
     from .costs import check_alerts
@@ -100,6 +118,7 @@ def main(poll_seconds: float = 2.0) -> None:
         work = intel_tick()
         schedule_discovery()
         maintenance_tick()
+        stripe_tick()
         schedule_reviews()
         work += tick(router, manifests)
         if work == 0:

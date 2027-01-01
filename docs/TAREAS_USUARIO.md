@@ -88,7 +88,7 @@ Las claves de Gemini, OpenRouter y OpenAI se pegaron en la conversación y se co
 
 - [ ] **20. Clave restringida de Stripe en MODO PRUEBAS** (empieza siempre en pruebas, sin dinero real).
       Dashboard de Stripe → activa "Modo de prueba/Test mode" → https://dashboard.stripe.com/test/apikeys →
-      **Crear clave restringida** → permisos en **Escritura**: Products, Prices y Payment Links; el resto en
+      **Crear clave restringida** → permisos en **Escritura**: Products, Prices y Payment Links; **Lectura**: Events; el resto en
       "Ninguno". Guárdala con el comando silencioso en `STRIPE_API_KEY` (empieza por `rk_test_`).
 - [ ] **21. Webhook de Stripe** (cuando haya URL pública): Developers → Webhooks → Add endpoint
       `https://<tu-dominio>/webhooks/stripe`, eventos `checkout.session.completed`,

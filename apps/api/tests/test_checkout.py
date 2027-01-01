@@ -50,9 +50,16 @@ def test_no_key_fails_clearly(monkeypatch):
 
 def test_attach_checkout_rebuilds_landing_with_buy_button(conn, tmp_path, monkeypatch):
     exp = setup_exp(conn, tmp_path, monkeypatch)
+    from app import product_files
+
+    monkeypatch.setattr(product_files, "SITES_DIR", tmp_path)
+    pid = conn.execute("SELECT product_id FROM experiments WHERE id=%s", (exp,)).fetchone()["product_id"]
+    BUILTIN["product.build_files"].fn(conn, {"product_id": pid, "format": "pdf",
+                                             "content": "# Guía\n\n" + "contenido útil " * 60}, {})
     monkeypatch.setattr(checkout, "create_payment_link",
-                        lambda t, p, e: {"url": "https://buy.stripe.com/x?client_reference_id=" + e,
-                                         "live": False, "payment_link_id": "p"})
+                        lambda t, p, e, success_url=None: {
+                            "url": "https://buy.stripe.com/x?client_reference_id=" + e,
+                            "live": False, "payment_link_id": "p"})
     res = checkout.attach_checkout(conn, exp, "user")
     html = (tmp_path / "guia-de-precios-freelance" / "index.html").read_text()
     assert "buy.stripe.com" in html and "waitlist" not in html.lower()
