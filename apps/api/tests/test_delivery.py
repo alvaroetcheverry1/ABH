@@ -127,3 +127,14 @@ def test_poller_initializes_then_processes_in_order(conn):
     assert new == cursor + 20
     assert stripe_poll.poll(conn, fetch=fetch, key="rk_x")["duplicate"] == 2  # idempotente
     assert json.dumps(new)
+
+
+def test_book_strips_duplicate_numbers_and_parses_open_tables(tmp_path):
+    from app.product_files import _body_flowables, _styles, build_book
+
+    md = "| A | B\n|---|---\n| 1 | 2\n"
+    flows = _body_flowables(md, _styles(), 400)
+    assert any(type(f).__name__ == "Table" for f in flows)
+    build_book("T", "S", "A", [("1. Primero", "## x\n\ntexto"), ("2) Segundo", "## y\n\ntexto")],
+               tmp_path / "b.pdf")
+    assert (tmp_path / "b.pdf").stat().st_size > 1000

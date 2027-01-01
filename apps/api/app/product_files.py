@@ -194,10 +194,13 @@ def _body_flowables(md: str, st: dict[str, ParagraphStyle], width: float) -> lis
 
     for raw in md.splitlines():
         line = raw.rstrip()
-        if re.match(r"^\s*\|.*\|\s*$", line):
+        if re.match(r"^\s*\|", line) and line.count("|") >= 2:  # filas con o sin | final
             if kind:
                 flush()
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if table and len(cells) != len(table[0]) and not all(
+                    re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+                cells = (cells + [""] * len(table[0]))[:len(table[0])]
             if not all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
                 table.append(cells)
             continue
@@ -231,6 +234,8 @@ def build_book(title: str, subtitle: str, audience: str, chapters: list[tuple[st
     """Libro maquetado: portada, índice, un capítulo por página nueva y números de página."""
     if not chapters:
         raise FileError("Sin capítulos")
+    # El número lo pone el maquetador: se quita si el título ya lo trae ("3. Título").
+    chapters = [(re.sub(r"^\s*\d+\s*[.)-]\s*", "", t), b) for t, b in chapters]
     st = _styles()
     width = A4[0] - 40 * mm
     story: list[Any] = [Spacer(1, 55 * mm), Paragraph(_inline(title), st["cover_title"])]
