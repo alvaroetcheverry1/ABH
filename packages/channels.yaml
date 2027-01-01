@@ -1,0 +1,117 @@
+# Catálogo de canales de venta y adquisición. Datos, no código: se amplía sin tocar el sistema.
+# automation: integrated = el sistema ya lo ejecuta | api = hay API, falta integrarla |
+#             manual = lo hace una persona | closed = no recomendado o cerrado
+# verified: fecha en que se comprobó la información (vacío = sin verificar).
+channels:
+  - id: own_landing
+    name: Landing propia + Stripe (Cloudflare Pages)
+    type: own_site
+    automation: integrated
+    cost: "0 € (comisión de Stripe por venta)"
+    needs: []
+    notes: "Sin tráfico propio: necesita otro canal que lleve visitas."
+    verified: "2027-01"
+  - id: gumroad
+    name: Gumroad
+    type: marketplace
+    automation: integrated
+    cost: "Comisión de Gumroad por venta"
+    needs: []
+    notes: "Publicación y ventas integradas. Tiene escaparate propio, pero la mayoría del tráfico lo aporta el vendedor."
+    verified: "2027-01"
+  - id: etsy
+    name: Etsy (descargas digitales)
+    type: marketplace
+    automation: api
+    cost: "Tasa por listado y comisión por venta"
+    needs: ["Tienda Etsy del usuario", "App de desarrollador registrada y autorizada"]
+    notes: "Mucho tráfico propio de compradores. Políticas estrictas con contenido generado en masa: riesgo de cierre de cuenta."
+    verified: "2027-01"
+  - id: seo_articles
+    name: Artículos SEO en el sitio propio
+    type: content
+    automation: api
+    cost: "0 € (coste de IA para redactar)"
+    needs: ["Dominio propio recomendado"]
+    notes: "Tráfico gratuito y acumulativo; tarda meses. Evitar contenido masivo de baja calidad: los buscadores lo penalizan."
+    verified: ""
+  - id: hn_show
+    name: Show HN (Hacker News)
+    type: community
+    automation: manual
+    cost: "0 €"
+    needs: ["Cuenta de Hacker News"]
+    notes: "Solo para productos que se puedan probar; público técnico. Las normas de la comunidad prohíben la autopromoción agresiva."
+    verified: ""
+  - id: product_hunt
+    name: Product Hunt (lanzamiento)
+    type: community
+    automation: manual
+    cost: "0 €"
+    needs: ["Cuenta de Product Hunt"]
+    notes: "Un lanzamiento puntual; mejor para software y herramientas."
+    verified: ""
+  - id: reddit
+    name: Reddit
+    type: community
+    automation: closed
+    cost: "0 €"
+    needs: ["Cuenta de Reddit"]
+    notes: "API cerrada a nuevas apps (31-oct-2026). Cada comunidad tiene normas contra la autopromoción: solo participación manual y genuina."
+    verified: "2027-01"
+  - id: pinterest
+    name: Pinterest
+    type: social
+    automation: api
+    cost: "0 €"
+    needs: ["Cuenta de empresa de Pinterest"]
+    notes: "Buen canal para plantillas y productos visuales."
+    verified: ""
+  - id: youtube
+    name: YouTube
+    type: social
+    automation: api
+    cost: "0 €"
+    needs: ["Canal de YouTube"]
+    notes: "Requiere vídeo; tráfico duradero vía búsqueda."
+    verified: ""
+  - id: linkedin
+    name: LinkedIn
+    type: social
+    automation: manual
+    cost: "0 €"
+    needs: ["Perfil o página de empresa"]
+    notes: "Adecuado para productos B2B y profesionales."
+    verified: ""
+  - id: x_twitter
+    name: X (Twitter)
+    type: social
+    automation: api
+    cost: "La API de publicación puede ser de pago"
+    needs: ["Cuenta de X"]
+    notes: "Verificar condiciones y precio actuales de la API antes de integrarla."
+    verified: ""
+  - id: newsletter_partners
+    name: Newsletters y creadores del nicho (colaboraciones o afiliados)
+    type: partnership
+    automation: manual
+    cost: "Comisión por venta o pago por mención"
+    needs: ["Contacto manual"]
+    notes: "Acceso directo a una audiencia que ya confía en el emisor."
+    verified: ""
+  - id: cold_outreach_b2b
+    name: Contacto directo a empresas (B2B)
+    type: outreach
+    automation: manual
+    cost: "0 €"
+    needs: ["Email del dominio propio"]
+    notes: "Cumplir RGPD y normas antispam: solo contactos profesionales con interés legítimo y opción de baja."
+    verified: ""
+  - id: paid_ads
+    name: Publicidad de pago (Google, Meta)
+    type: paid
+    automation: manual
+    cost: "Presupuesto de anuncios"
+    needs: ["Cuenta publicitaria", "Aprobación humana del gasto"]
+    notes: "Excluida por defecto: solo con aprobación y tras validar conversión en canales gratuitos."
+    verified: ""

@@ -8,12 +8,17 @@ import { eur, post, shortTime, useApi } from "@/lib/api";
 import { BUSINESS_NEXT, BUSINESS_STATUS, decisionLabel } from "@/lib/labels";
 
 type Detail = {
-  business: { id: string; name: string; description: string; status: string; sector: string | null; budget_eur: string; objectives: string[]; closed_reason: string | null };
+  business: { id: string; name: string; description: string; status: string; sector: string | null; budget_eur: string; objectives: string[]; closed_reason: string | null;
+    channels: { id: string; name: string; priority: string; why: string; first_action: string; success_metric: string; cost: string; risks: string; automation: string; in_catalog: boolean; needs: string[] }[] };
   pnl: { revenue_eur: number; fees_eur: number; refunds_eur: number; ai_cost_eur: number; costs_eur: number; profit_eur: number };
   products: { id: string; title: string; kind: string; price_eur: string; status: string; locale: string; files: string[]; gumroad_url: string | null }[];
   experiments: { id: string; status: string; hypothesis: string; published_url: string | null; checkout_url: string | null; totals: Record<string, number> | null }[];
   decisions: { id: number; created_at: string; actor: string; decision: string; rationale: string }[];
   tasks: { id: string; type: string; agent_id: string | null; status: string; created_at: string }[];
+};
+
+const AUTOMATION: Record<string, string> = {
+  integrated: "automático", api: "integrable", manual: "manual", closed: "no recomendado", unknown: "desconocido",
 };
 
 export default function NegocioView() {
@@ -91,6 +96,28 @@ export default function NegocioView() {
             className="flex-1 rounded border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-emerald-600" />
           <button onClick={instruct} className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-black hover:bg-emerald-500">Enviar</button>
         </div>
+      </Card>
+
+      <Card title="Estrategia de distribución">
+        {!b.channels?.length ? <Empty>Sin plan de canales todavía. El estratega lo prepara al lanzar el negocio.</Empty> : (
+          <div className="space-y-3">
+            {b.channels.map((c) => (
+              <div key={c.id} className="border-t border-zinc-900 pt-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`rounded px-1.5 font-mono text-xs ${c.priority === "alta" ? "bg-emerald-950 text-emerald-300" : c.priority === "media" ? "bg-sky-950 text-sky-300" : "bg-zinc-800 text-zinc-400"}`}>{c.priority}</span>
+                  <span className="font-medium">{c.name}</span>
+                  <span className="font-mono text-xs text-zinc-500">{AUTOMATION[c.automation] ?? c.automation}</span>
+                  {!c.in_catalog && <span className="font-mono text-xs text-amber-400">sin verificar</span>}
+                </div>
+                <p className="mt-1 text-zinc-400">{c.why}</p>
+                <p className="mt-1 text-xs"><span className="text-zinc-500">Primera acción:</span> {c.first_action}</p>
+                <p className="text-xs"><span className="text-zinc-500">Métrica:</span> {c.success_metric}{c.cost ? ` · Coste: ${c.cost}` : ""}</p>
+                {c.needs?.length > 0 && <p className="text-xs text-amber-400/80">Necesita: {c.needs.join(", ")}</p>}
+                {c.risks && <p className="text-xs text-zinc-500">Riesgos: {c.risks}</p>}
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">

@@ -291,6 +291,34 @@ def gumroad_publish(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[st
         raise ToolError(str(exc)) from exc
 
 
+def business_get(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    b = conn.execute("SELECT id, name, description, sector, business_model, status, objectives, "
+                     "opportunity_id FROM businesses WHERE id=%s", (args.get("business_id"),)).fetchone()
+    if b is None:
+        raise ToolError("negocio inexistente")
+    prods = conn.execute("SELECT title, kind, price_eur, locale, description, files, gumroad_url "
+                         "FROM products WHERE business_id=%s", (b["id"],)).fetchall()
+    opp = conn.execute("SELECT title, summary, category FROM opportunities WHERE id=%s",
+                       (b["opportunity_id"],)).fetchone() if b["opportunity_id"] else None
+    return {"business": {k: (str(v) if k in ("id", "opportunity_id") else v) for k, v in b.items()},
+            "products": prods, "opportunity": opp}
+
+
+def channels_catalog(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..growth import catalog
+
+    return list(catalog().values())
+
+
+def growth_save_plan(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..growth import save_plan
+
+    try:
+        return save_plan(conn, str(args.get("business_id")), args.get("plan") or {}, ctx["agent_id"])
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ToolError(f"plan inválido: {exc}") from exc
+
+
 def _as_text(x: Any) -> str:
     """Modelos pequeños devuelven {'description': ...} en vez de texto: se normaliza."""
     if isinstance(x, dict):
@@ -438,6 +466,17 @@ BUILTIN: dict[str, Tool] = {
         Tool("gumroad.publish", "escritura_externa",
              "Publica el producto (con sus archivos) en Gumroad para venderlo allí (requiere "
              "aprobación humana). args: {product_id}", gumroad_publish),
+        Tool("business.get", "lectura",
+             "Datos del negocio, sus productos y la oportunidad de origen. args: {business_id}",
+             business_get),
+        Tool("channels.catalog", "lectura",
+             "Catálogo verificado de canales de venta y adquisición (automatización, coste, "
+             "requisitos y riesgos). args: {}", channels_catalog),
+        Tool("growth.save_plan", "escritura_local",
+             "Guarda el plan de distribución del negocio. args: {business_id, plan: {summary, "
+             "audience, positioning, channels: [{id, priority: alta|media|baja, why, first_action, "
+             "success_metric, cost, risks}]}}. Usa ids del catálogo; uno nuevo queda sin verificar.",
+             growth_save_plan),
         Tool("landing.publish", "escritura_externa",
              "Publica la landing de un experimento en Cloudflare Pages (requiere aprobación "
              "humana). args: {experiment_id}", landing_publish),
