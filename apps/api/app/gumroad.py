@@ -74,6 +74,10 @@ def publish_product(conn: psycopg.Connection, product_id: str, actor: str,
         raise GumroadError("El producto no ha superado la revisión de calidad: no se puede vender")
     if not p["files"] or not p["delivery_token"]:
         raise GumroadError("El producto no tiene archivos entregables")
+    from .editorial import missing_deliverables
+
+    if missing := missing_deliverables(p):
+        raise GumroadError(f"Faltan entregables prometidos: {missing}")
     if float(p["price_eur"]) < 1:
         raise GumroadError("Precio demasiado bajo para publicar (mínimo 1 €)")
     from .landing import slugify

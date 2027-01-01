@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from app import editorial as ed
@@ -7,7 +9,8 @@ from app import product_files as pf
 from app.intel import pipeline as pl
 from app.tools.registry import BUILTIN
 
-COMPS = {"count": 12, "price_cents": {"p25": 900, "p50": 1500, "p75": 2900}}
+COMPS = {"count": 12, "examples": [{"name": "Freelancer Cash-Flow Kit", "price": "€25"},
+                                   {"name": "Invoice Chaser Templates", "price": "€19"}]}
 
 
 def chap(i, words=1000):
@@ -20,8 +23,9 @@ def spec(**kw):
     return {"kind": "guide", "title": "Cobra tus facturas sin perder clientes", "locale": "es",
             "audience": "Autónomos y microempresas con facturas vencidas de más de 30 días",
             "promise": "Recuperar al menos la mitad de lo pendiente en 30 días con un sistema claro",
-            "price_eur": 24, "price_rationale": "Mediana de comparables 15 €, p75 29 €; incluye "
+            "price_eur": 24, "price_rationale": "Comparables reales entre 19 y 25 €; incluye "
             "plantillas listas, por eso se sitúa en la parte alta del rango.",
+            "price_refs": ["Freelancer Cash-Flow Kit", "Invoice Chaser Templates"],
             "deliverables": [{"type": "pdf", "name": "guía", "purpose": "contenido"}],
             "chapters": [chap(i) for i in range(1, 10)], **kw}
 
@@ -34,7 +38,11 @@ def test_valid_spec():
 @pytest.mark.parametrize("bad,match", [
     ({"chapters": [chap(i) for i in range(1, 4)]}, "entre 6 y 15"),
     ({"chapters": [chap(i, 600) for i in range(1, 10)]}, "insuficiente"),
-    ({"price_eur": 79}, "por encima del mercado"),
+    ({"price_eur": 79}, "no justificado"),
+    ({"price_refs": ["Pack Cobro Facturas"]}, "no devolvió"),
+    ({"promise": "Recupera el 60 % de tus facturas en 45 días con nuestro método"}, "garantizados"),
+    ({"subtitle": "Plantillas con validez legal"}, "validez legal"),
+    ({"deliverables": [{"type": "pdf", "name": "g"}, {"type": "xlsx", "name": "x"}]}, "Excel"),
     ({"audience": "todos"}, "audience"),
     ({"chapters": [{**chap(1), "must_include": ["algo"]}] + [chap(i) for i in range(2, 10)]},
      "must_include"),
@@ -45,8 +53,44 @@ def test_spec_rules(bad, match):
         ed.validate_spec(spec(**bad), COMPS)
 
 
-def test_price_ceiling_ignored_without_enough_comps():
-    assert ed.validate_spec(spec(price_eur=79), {"count": 1, "price_cents": {"p75": 1000}})
+def test_without_real_comparables_price_is_capped():
+    with pytest.raises(ed.EditorialError, match="no justificado"):
+        ed.validate_spec(spec(price_eur=59, price_refs=[]), {"count": 0, "examples": []})
+    assert ed.validate_spec(spec(price_eur=29, price_refs=[]), {})
+
+
+def test_legal_topics_require_disclaimer():
+    legal = spec(chapters=[{**chap(i), "title": f"Vía judicial y ley de morosidad {i}"}
+                           for i in range(1, 10)])
+    with pytest.raises(ed.EditorialError, match="disclaimer"):
+        ed.validate_spec(legal, COMPS)
+    note = ("Información general y no asesoramiento jurídico. "
+            "Para tu caso concreto consulta con un abogado o gestor colegiado.")
+    ok = ed.validate_spec({**legal, "disclaimer": note}, COMPS)
+    assert ok["disclaimer"]
+
+
+def test_excel_deliverable_needs_valid_content():
+    xs = {"sheets": [{"name": "Registro", "columns": ["Cliente", "Importe"], "rows": [["A", 100]]}]}
+    s2 = ed.validate_spec(spec(deliverables=[{"type": "pdf", "name": "g"},
+                                             {"type": "xlsx", "name": "x", "xlsx_spec": xs}]), COMPS)
+    assert s2["deliverables"][1]["xlsx_spec"] == xs
+
+
+def test_comparables_come_from_tool_calls_not_from_the_agent(conn):
+    conn.execute("INSERT INTO memories (scope, content, provenance, confidence) VALUES "
+                 "('agent', 'x', %s, 'verified')",
+                 (json.dumps({"source": "gumroad comps", "task_id": "t-zz", "comps": {
+                     "count": 3, "examples": [{"name": "Real Kit", "price": "€20"}]}}),))
+    c = ed.comps_for_task(conn, "t-zz")
+    assert c["count"] == 3 and c["examples"][0]["name"] == "Real Kit"
+    assert ed.comps_for_task(conn, "otra") == {"count": 0, "examples": []}
+
+
+def test_missing_declared_deliverables_block_sales():
+    prod = {"spec": {"deliverables": [{"type": "pdf"}, {"type": "xlsx"}]}, "files": ["guia.pdf"]}
+    assert ed.missing_deliverables(prod) == ["xlsx"]
+    assert ed.missing_deliverables({**prod, "files": ["guia.pdf", "plantillas.xlsx"]}) == []
 
 
 @pytest.fixture()
@@ -136,3 +180,23 @@ def test_pdf_is_assembled_from_chapters(conn, product, tmp_path, monkeypatch):
         ed.write_chapter(conn, str(r["id"]), body())
     out = BUILTIN["product.build_files"].fn(conn, {"product_id": pid, "format": "pdf"}, {})
     assert out["size_kb"] > 10
+
+
+def test_forbidden_claims_in_chapters_block_approval(conn, product):
+    pid, g = product
+    rows = conn.execute("SELECT id FROM product_chapters WHERE product_id=%s", (pid,)).fetchall()
+    for r in rows:
+        ed.write_chapter(conn, str(r["id"]), body())
+    first = str(rows[0]["id"])
+    conn.execute("UPDATE product_chapters SET body = body || ' Estas plantillas tienen validez legal.' "
+                 "WHERE id=%s", (first,))
+    out = _review(conn, pid, g)
+    assert out["verdict"] == "revise"
+    note = conn.execute("SELECT revision_notes FROM product_chapters WHERE id=%s", (first,)).fetchone()
+    assert "validez legal" in note["revision_notes"]
+
+
+def test_reviewer_price_respects_ceiling(conn, product):
+    pid, g = product
+    out = _review(conn, pid, g, price_eur_recommended=99)
+    assert out["price_eur"] <= 31.25  # máximo comparable (25 €) x 1,25

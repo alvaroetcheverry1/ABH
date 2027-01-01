@@ -343,10 +343,12 @@ def market_price_comps(conn: psycopg.Connection, args: dict[str, Any], ctx: dict
     except GumroadError as exc:
         raise ToolError(str(exc)) from exc
     comps = data.get("comps") or {}
+    # Se guarda lo que devolvió Gumroad: la especificación solo puede citar estos productos.
     conn.execute("INSERT INTO memories (scope, scope_id, content, provenance, confidence) VALUES "
                  "('agent', %s, %s, %s, 'verified')",
                  (ctx.get("agent_id"), f"Precios Gumroad '{query}': {json.dumps(comps.get('price_cents'))}",
-                  json.dumps({"source": "gumroad comps", "query": query})))
+                  json.dumps({"source": "gumroad comps", "query": query,
+                              "task_id": ctx.get("task_id"), "comps": comps})))
     return {"query": query, **comps}
 
 
@@ -354,7 +356,9 @@ def product_save_spec(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[
     from ..editorial import EditorialError, save_spec
 
     try:
-        return save_spec(conn, args.get("spec") or {}, comps=args.get("comps"),
+        from ..editorial import comps_for_task
+
+        return save_spec(conn, args.get("spec") or {}, comps=comps_for_task(conn, ctx.get("task_id")),
                          goal_id=ctx["goal_id"], opportunity_id=args.get("opportunity_id"),
                          parent_task_id=ctx.get("task_id"))
     except (EditorialError, TypeError, KeyError, ValueError) as exc:
@@ -437,7 +441,7 @@ def product_build_files(conn: psycopg.Connection, args: dict[str, Any], ctx: dic
             name = f"{base}.pdf"
             build_book(prod["title"], spec.get("subtitle", ""), spec.get("audience", ""),
                        [(c["title"], c["body"]) for c in chapters], folder / name,
-                       bool(prod["ai_disclosure"]))
+                       bool(prod["ai_disclosure"]), disclaimer=spec.get("disclaimer", ""))
         elif fmt == "pdf":
             art = conn.execute("SELECT uri FROM artifacts WHERE id = ANY(%s) AND kind='report' "
                                "ORDER BY created_at DESC LIMIT 1",
@@ -447,7 +451,9 @@ def product_build_files(conn: psycopg.Connection, args: dict[str, Any], ctx: dic
             markdown_to_pdf(prod["title"], body, folder / name, bool(prod["ai_disclosure"]))
         elif fmt == "xlsx":
             name = f"{base}.xlsx"
-            spec_to_xlsx(args.get("xlsx_spec") or {}, folder / name)
+            declared = next((d.get("xlsx_spec") for d in (prod["spec"] or {}).get("deliverables", [])
+                             if d.get("type") == "xlsx" and d.get("xlsx_spec")), None)
+            spec_to_xlsx(args.get("xlsx_spec") or declared or {}, folder / name)
         else:
             raise ToolError("format debe ser pdf o xlsx")
     except FileError as exc:
@@ -575,10 +581,13 @@ BUILTIN: dict[str, Tool] = {
              untrusted_output=True),
         Tool("product.save_spec", "escritura_local",
              "Guarda la especificación editorial y crea las tareas de capítulos y revisión. args: "
-             "{opportunity_id, comps (resultado de market.price_comps), spec: {kind: guide|ebook|"
-             "template|course, title, subtitle, locale, audience, promise, price_eur, "
-             "price_rationale, deliverables: [{type: pdf|xlsx, name, purpose}], chapters: "
-             "[{title, brief, target_words (600-2500), must_include: [..]}]}}",
+             "{opportunity_id, spec: {kind: guide|ebook|template|course, title, subtitle, locale, "
+             "audience, promise (sin porcentajes ni garantías), price_eur, price_rationale, "
+             "price_refs: [nombres EXACTOS de productos devueltos por market.price_comps], "
+             "disclaimer (obligatorio en temas legales, fiscales o de salud), deliverables: "
+             "[{type: pdf|xlsx, name, purpose, xlsx_spec (si es xlsx): {sheets: [{name, columns, "
+             "rows, widths}]}}], chapters: [{title, brief, target_words (600-2500), "
+             "must_include: [..]}]}}",
              product_save_spec),
         Tool("product.chapter_context", "lectura",
              "Brief del capítulo, especificación del producto, notas de revisión y resto de "

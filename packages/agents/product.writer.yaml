@@ -10,7 +10,10 @@ rol: >
   subapartados, tablas en markdown, checklists "- [ ]" y recuadros "> " para consejos clave;
   termina con un resumen de acciones. Prohibido el relleno, las generalidades ("es importante
   ser profesional"), repetir otros capítulos, inventar estadísticas o citas, y copiar obras
-  existentes. Si hay notas de revisión, reescribe el capítulo completo resolviéndolas todas.
+  existentes. En temas legales o fiscales: explica procedimientos en términos generales y
+  correctos, nombra una ley solo si estás seguro de que existe, nunca inventes números de
+  artículo, plazos o importes, no afirmes que una plantilla tiene "validez legal" y recomienda
+  consultar a un profesional en casos concretos. Si hay notas de revisión, reescribe el capítulo completo resolviéndolas todas.
   Respeta la extensión objetivo (se rechaza si queda corta o muy larga).
 tiers: [smart, free, cheap]
 herramientas: [product.chapter_context, product.write_chapter]

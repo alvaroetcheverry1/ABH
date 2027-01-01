@@ -22,8 +22,32 @@ MIN_TOTAL_WORDS = {"guide": 8000, "ebook": 10000, "course": 8000}
 CHAPTERS_RANGE = (6, 15)
 
 
+DEFAULT_PRICE_CAP = 29.0  # sin comparables reales citados, el precio no puede pasar de aquí
+SENSITIVE_TOPICS = re.compile(r"\b(ley|legal|judicial|juzgado|abogad|fiscal|impuest|hacienda|"
+                              r"iva|irpf|salud|médic|medic|tratamiento|inversi[oó]n|financier)", re.IGNORECASE)
+BODY_FORBIDDEN = re.compile(r"(validez legal|legalmente v[aá]lid|garantizad[oa]s?\b|"
+                            r"te garantizamos|resultados asegurados)", re.IGNORECASE)
+FORBIDDEN_CLAIMS = re.compile(r"(\d+\s?%|garantiz|validez legal|legalmente v[aá]lid|"
+                              r"sin riesgo|resultados asegurados)", re.IGNORECASE)
+
+
 class EditorialError(ValueError):
     pass
+
+
+def comps_for_task(conn: psycopg.Connection, task_id: str | None) -> dict[str, Any]:
+    """Comparables que Gumroad devolvió en esta tarea (no los que diga el agente)."""
+    if not task_id:
+        return {}
+    rows = conn.execute("SELECT provenance->'comps' AS c FROM memories WHERE "
+                        "provenance->>'source'='gumroad comps' AND provenance->>'task_id'=%s",
+                        (str(task_id),)).fetchall()
+    examples, count = [], 0
+    for r in rows:
+        c = r["c"] or {}
+        count += int(c.get("count") or 0)
+        examples += c.get("examples") or []
+    return {"count": count, "examples": examples}
 
 
 def words(text: str) -> int:
@@ -37,6 +61,18 @@ def validate_spec(spec: dict[str, Any], comps: dict[str, Any] | None) -> dict[st
     for f, n in (("title", 8), ("audience", 40), ("promise", 40), ("price_rationale", 60)):
         if len(str(spec.get(f, "")).strip()) < n:
             raise EditorialError(f"{f} demasiado vago (mínimo {n} caracteres)")
+    for f in ("title", "subtitle", "promise"):
+        if m := FORBIDDEN_CLAIMS.search(str(spec.get(f, ""))):
+            raise EditorialError(f"{f}: no prometas resultados garantizados ni validez legal "
+                                 f"('{m.group(0)}'): describe lo que el producto enseña y aporta")
+    topic_text = " ".join([str(spec.get("title", ""))] + [str(c.get("title", "")) + " " +
+                                                          str(c.get("brief", ""))
+                                                          for c in spec.get("chapters", []) or []])
+    disclaimer = str(spec.get("disclaimer", "")).strip()
+    if SENSITIVE_TOPICS.search(topic_text) and len(disclaimer) < 80:
+        raise EditorialError("El producto trata temas legales, fiscales, financieros o de salud: "
+                             "incluye un disclaimer claro (información general, no asesoramiento "
+                             "profesional; consultar a un profesional para casos concretos)")
     chapters = spec.get("chapters")
     lo, hi = CHAPTERS_RANGE
     if not isinstance(chapters, list) or not lo <= len(chapters) <= hi:
@@ -61,20 +97,46 @@ def validate_spec(spec: dict[str, Any], comps: dict[str, Any] | None) -> dict[st
     price = float(spec.get("price_eur", 0))
     if not 1 <= price <= 500:
         raise EditorialError("price_eur fuera de rango")
-    pc = (comps or {}).get("price_cents") or {}
-    if (comps or {}).get("count", 0) >= 3 and pc.get("p75"):
-        ceiling = pc["p75"] / 100 * 1.5
-        if price > ceiling:
-            raise EditorialError(f"Precio {price} € muy por encima del mercado: el 75 % de los "
-                                 f"comparables cuesta {pc['p75'] / 100:.0f} € o menos "
-                                 f"(máximo admitido {ceiling:.0f} €)")
+    known = {str(e.get("name", "")).strip().lower(): e for e in (comps or {}).get("examples", [])}
+    refs = [str(r).strip() for r in spec.get("price_refs", []) if str(r).strip()]
+    valid = [known[r.lower()] for r in refs if r.lower() in known]
+    if len(refs) != len(valid):
+        bad = [r for r in refs if r.lower() not in known]
+        raise EditorialError(f"price_refs incluye productos que market.price_comps no devolvió: {bad}. "
+                             "Cita solo nombres exactos de la consulta o consulta de nuevo")
+    prices = []
+    for e in valid:
+        m = re.search(r"(\d+(?:[.,]\d+)?)", str(e.get("price", "")))
+        if m:
+            prices.append(float(m.group(1).replace(",", ".")))
+    if len(prices) >= 2:
+        ceiling = max(prices) * 1.25
+    else:
+        ceiling = DEFAULT_PRICE_CAP  # sin al menos 2 comparables reales relevantes
+    if price > ceiling:
+        raise EditorialError(f"Precio {price} € no justificado: con los comparables citados el máximo "
+                             f"es {ceiling:.0f} € (cita al menos 2 productos reales similares en "
+                             "price_refs para justificar más)")
     deliverables = [d for d in spec.get("deliverables", []) if d.get("type") in ("pdf", "xlsx")]
+    for d in deliverables:
+        if d["type"] == "xlsx":
+            from pathlib import Path
+            from tempfile import TemporaryDirectory
+
+            from .product_files import FileError, spec_to_xlsx
+
+            try:
+                with TemporaryDirectory() as tmp:
+                    spec_to_xlsx(d.get("xlsx_spec") or {}, Path(tmp) / "x.xlsx")
+            except FileError as exc:
+                raise EditorialError(f"Entregable Excel sin contenido válido (xlsx_spec): {exc}") from exc
     if not any(d["type"] == "pdf" for d in deliverables) and kind != "template":
         raise EditorialError("Falta el entregable principal en PDF")
     return {"kind": kind, "title": str(spec["title"])[:200], "subtitle": str(spec.get("subtitle", ""))[:240],
             "locale": str(spec.get("locale", "es"))[:5], "audience": str(spec["audience"])[:800],
             "promise": str(spec["promise"])[:800], "price_eur": round(price, 2),
             "price_rationale": str(spec["price_rationale"])[:800], "comps": comps or {},
+            "price_refs": refs, "disclaimer": disclaimer[:1200], "price_ceiling": round(ceiling, 2),
             "deliverables": deliverables[:6], "chapters": clean, "target_words": total}
 
 
@@ -186,6 +248,15 @@ def apply_review(conn: psycopg.Connection, product_id: str, review: dict[str, An
         verdict = "revise"  # la rúbrica manda: no se aprueba por debajo del umbral
     notes = {str(n.get("chapter_id")): str(n.get("notes", ""))[:2000]
              for n in review.get("chapter_notes", []) if n.get("notes")}
+    # Afirmaciones prohibidas en el texto: no se aprueba aunque el revisor lo pase por alto.
+    for ch in conn.execute("SELECT id::text AS id, body FROM product_chapters WHERE product_id=%s",
+                           (product_id,)).fetchall():
+        if m := BODY_FORBIDDEN.search(ch["body"] or ""):
+            notes.setdefault(ch["id"], "")
+            notes[ch["id"]] = (notes[ch["id"]] + f" Elimina la afirmación '{m.group(0)}': no "
+                               "prometas resultados garantizados ni validez legal.").strip()
+            if verdict == "approve":
+                verdict = "revise"
     rounds = p["review_rounds"]
     result = {"scores": vals, "average": round(avg, 2), "verdict": verdict,
               "summary": str(review["summary"])[:2000], "round": rounds}
@@ -217,11 +288,20 @@ def apply_review(conn: psycopg.Connection, product_id: str, review: dict[str, An
                                  parent_task_id=parent_task_id)
     new_price = review.get("price_eur_recommended")
     if new_price:
-        conn.execute("UPDATE products SET price_eur=%s WHERE id=%s AND %s BETWEEN 1 AND 500",
-                     (float(new_price), product_id, float(new_price)))
+        cap = float((p["spec"] or {}).get("price_ceiling") or DEFAULT_PRICE_CAP)
+        price = max(1.0, min(float(new_price), cap))  # el revisor tampoco puede saltarse el límite
+        conn.execute("UPDATE products SET price_eur=%s WHERE id=%s", (price, product_id))
+        result["price_eur"] = price
     conn.execute("UPDATE products SET quality=%s, quality_status=%s, review_rounds=review_rounds + "
                  "CASE WHEN %s='in_review' THEN 1 ELSE 0 END WHERE id=%s",
                  (json.dumps(result), status, status, product_id))
     emit(conn, f"product.quality_{status}", "editorial", product_id=product_id,
          average=result["average"])
     return {**result, "quality_status": status}
+
+
+def missing_deliverables(product: dict) -> list[str]:
+    """Tipos de archivo prometidos en la especificación que aún no se han generado."""
+    declared = {d.get("type") for d in (product.get("spec") or {}).get("deliverables", [])}
+    built = {str(f).rsplit(".", 1)[-1].lower() for f in (product.get("files") or [])}
+    return sorted(t for t in declared if t and t not in built)

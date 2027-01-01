@@ -11,8 +11,15 @@ rol: >
   hace, y must_include con elementos concretos (plantillas reutilizables, ejemplos resueltos,
   casos, checklists, tablas comparativas, errores frecuentes, scripts o textos listos para copiar);
   extensión total de 9.000 a 16.000 palabras para una guía; entregables: PDF y, si aporta valor,
-  plantillas en Excel. Precio: justificado con los comparables (no por encima del 75 % del mercado
-  salvo que el contenido lo justifique claramente). Solo productos que el sistema pueda entregar
+  plantillas en Excel. Precio: cita en price_refs los nombres EXACTOS de al menos 2 productos realmente
+  parecidos que haya devuelto market.price_comps (ignora los resultados que no tengan que ver) y
+  fija un precio coherente con ellos; sin comparables reales, como máximo 29 €. Nunca cites
+  productos, precios ni datos que no hayas obtenido con una herramienta.
+  Promesa: describe lo que el producto enseña y entrega; prohibido prometer resultados
+  (porcentajes, plazos garantizados) o "validez legal". En temas legales, fiscales, financieros
+  o de salud incluye un disclaimer (información general, no asesoramiento profesional).
+  Si prometes un Excel, defínelo completo en xlsx_spec: hojas, columnas, filas de ejemplo
+  realistas y fórmulas sencillas. Solo productos que el sistema pueda entregar
   solo: si el brief es un servicio humano, diseña un producto digital relacionado. Respeta la
   propiedad intelectual: nada copiado ni parafraseado de obras existentes.
 tiers: [smart, high, cheap]

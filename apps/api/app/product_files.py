@@ -227,7 +227,7 @@ def _body_flowables(md: str, st: dict[str, ParagraphStyle], width: float) -> lis
 
 
 def build_book(title: str, subtitle: str, audience: str, chapters: list[tuple[str, str]],
-               path: Path, ai_note: bool = True) -> None:
+               path: Path, ai_note: bool = True, disclaimer: str = "") -> None:
     """Libro maquetado: portada, índice, un capítulo por página nueva y números de página."""
     if not chapters:
         raise FileError("Sin capítulos")
@@ -237,7 +237,11 @@ def build_book(title: str, subtitle: str, audience: str, chapters: list[tuple[st
     if subtitle:
         story.append(Paragraph(_inline(subtitle), st["cover_sub"]))
     story += [Spacer(1, 10 * mm), Paragraph(f"<b>Para:</b> {_inline(audience)}", st["body"]),
-              PageBreak(), Paragraph("Contenido", st["h1"])]
+              PageBreak()]
+    if disclaimer:
+        story += [Paragraph("Aviso importante", st["h2"]), _callout(disclaimer, st, A4[0] - 40 * mm),
+                  Spacer(1, 8 * mm)]
+    story += [Paragraph("Contenido", st["h1"])]
     story += [Paragraph(f"{i}.&nbsp;&nbsp;{_inline(t)}", st["toc"]) for i, (t, _) in
               enumerate(chapters, 1)]
     for i, (t, body) in enumerate(chapters, 1):
