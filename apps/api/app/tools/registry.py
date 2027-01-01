@@ -225,10 +225,13 @@ def product_save(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, 
     title = str(args.get("title", "")).strip()
     if len(title) < 5:
         raise ToolError("title demasiado corto")
+    opp_id = args.get("opportunity_id") or None
+    biz = conn.execute("SELECT id FROM businesses WHERE opportunity_id=%s",
+                       (opp_id,)).fetchone() if opp_id else None
     row = conn.execute(
-        "INSERT INTO products (opportunity_id, title, kind, locale, price_eur, description,"
-        " artifact_ids) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
-        (args.get("opportunity_id") or None, title[:200], kind,
+        "INSERT INTO products (opportunity_id, business_id, title, kind, locale, price_eur,"
+        " description, artifact_ids) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        (opp_id, biz["id"] if biz else None, title[:200], kind,
          str(args.get("locale", "en"))[:5], price, str(args.get("description", ""))[:4000],
          [a for a in args.get("artifact_ids", []) if a]),
     ).fetchone()

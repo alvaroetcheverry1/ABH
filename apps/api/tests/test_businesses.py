@@ -92,3 +92,14 @@ def test_sale_is_attributed_to_the_business(conn):
         "id": "cs_zzflow", "payment_status": "paid", "currency": "eur", "amount_total": 1000,
         "total_details": {"amount_tax": 0}, "client_reference_id": exp}}})
     assert bz.pnl(conn, b)["revenue_eur"] == 10.0
+
+
+def test_products_created_after_approval_belong_to_the_business(conn):
+    from app.tools.registry import BUILTIN
+
+    opp, _ = pl.add_opportunity(conn, "Oportunidad producto posterior zzflow")
+    b = bz.create_business(conn, name="Negocio producto zzflow", actor="user", opportunity_id=opp)
+    r = BUILTIN["product.save"].fn(conn, {"title": "Producto posterior", "kind": "guide",
+                                          "price_eur": 9, "opportunity_id": opp}, {})
+    row = conn.execute("SELECT business_id FROM products WHERE id=%s", (r["product_id"],)).fetchone()
+    assert str(row["business_id"]) == b
