@@ -229,8 +229,8 @@ def test_opportunity_score_tool_validates_input(conn):
 
 def test_pain_items_tool_only_reads_pain_sources(conn):
     from app.intel.connectors import Item
-    from app.tools.registry import BUILTIN
     from app.intel.ingest import ingest_items
+    from app.tools.registry import BUILTIN
 
     conn.execute("INSERT INTO sources (id, kind, reliability, config) VALUES "
                  "('pi1','rss',0.6,'{\"signal_kind\":\"pain\"}'), ('pi2','rss',0.6,'{}')")
