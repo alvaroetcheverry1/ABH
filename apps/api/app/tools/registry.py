@@ -132,6 +132,12 @@ def opportunity_create(conn: psycopg.Connection, args: dict[str, Any], ctx: dict
     ids = [int(i) for i in args.get("signal_ids", []) if str(i).isdigit()]
     oid, created = add_opportunity(conn, title[:200], str(args.get("summary", ""))[:2000],
                                    args.get("category"), ids)
+    try:
+        capital = max(0.0, float(args.get("capital_required_eur", 0) or 0))
+    except (TypeError, ValueError) as exc:
+        raise ToolError("capital_required_eur debe ser un número") from exc
+    conn.execute("UPDATE opportunities SET capital_required_eur=%s, capital_note=%s WHERE id=%s",
+                 (capital, str(args.get("capital_note", ""))[:500] or None, oid))
     return {"opportunity_id": oid, "created": created}
 
 
@@ -164,7 +170,8 @@ BUILTIN: dict[str, Tool] = {
         Tool("intel.signals", "lectura",
              "Señales de tendencia de hoy. args: {limit}", intel_signals, untrusted_output=True),
         Tool("opportunity.create", "escritura_local",
-             "Registra una oportunidad. args: {title, summary, category, signal_ids}",
+             "Registra una oportunidad. args: {title, summary, category, signal_ids, "
+             "capital_required_eur (0 si no hay inversión), capital_note}",
              opportunity_create),
         Tool("opportunity.score", "escritura_local",
              "Puntúa una oportunidad. args: {opportunity_id, dimensions:{demand:{value:0-100,"

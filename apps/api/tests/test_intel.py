@@ -106,3 +106,17 @@ def test_apply_scores_ranks_and_auto_discards(conn):
                         ).fetchone()["status"] == "discarded"
     ids = [str(o["id"]) for o in pl.top_opportunities(conn)]
     assert good in ids and bad not in ids
+
+
+def test_capital_opportunity_needs_human_approval_and_is_not_auto_discarded(conn):
+    oid, _ = pl.add_opportunity(conn, "Plataforma de descubrimiento de fármacos con IA")
+    conn.execute("UPDATE opportunities SET capital_required_eur=250000 WHERE id=%s", (oid,))
+    res = pl.apply_scores(conn, oid, {"demand": Dim(90, "estimate"),
+                                      "entry_cost": Dim(2, "verified"),
+                                      "margin": Dim(95, "hypothesis")})
+    assert res.rejected is None
+    for st in ("research", "analysis", "validation"):
+        pl.transition(conn, oid, st, actor="ceo")
+    with pytest.raises(ValueError, match="solo una persona"):
+        pl.transition(conn, oid, "approved", actor="ceo")
+    pl.transition(conn, oid, "approved", actor="user")

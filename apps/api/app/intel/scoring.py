@@ -20,7 +20,9 @@ DEFAULT_WEIGHTS = {
 CONFIDENCE_FACTOR = {"verified": 1.0, "estimate": 0.6, "hypothesis": 0.3}
 
 # Filtros duros: por debajo de este valor la oportunidad se descarta sea cual sea su puntuación.
-HARD_MIN = {"legal_risk": 20, "entry_cost": 10}
+# El coste de entrada alto NO descarta: baja la puntuación (según las directrices del usuario)
+# y obliga a aprobación humana, porque las oportunidades con inversión pueden ser muy rentables.
+HARD_MIN = {"legal_risk": 20}
 
 
 @dataclass

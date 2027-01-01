@@ -59,6 +59,12 @@ def transition(
         raise ValueError("Oportunidad inexistente")
     if new_status not in TRANSITIONS[row["status"]]:
         raise ValueError(f"Transición no permitida: {row['status']} -> {new_status}")
+    if new_status == "approved":
+        cap = conn.execute("SELECT capital_required_eur AS c FROM opportunities WHERE id=%s",
+                           (opp_id,)).fetchone()["c"]
+        if cap > 0 and actor != "user":
+            raise ValueError(
+                f"Requiere capital ({cap} €): solo una persona puede aprobarla")
     if new_status == "discarded" and not reason:
         raise ValueError("Descartar exige un motivo (alimenta el aprendizaje colectivo)")
     conn.execute(
