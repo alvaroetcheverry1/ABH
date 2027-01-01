@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     monthly_cap_eur: float = 30.0
     abe_api_token: str = ""
     lemonsqueezy_webhook_secret: str = ""
+    cloudflare_pages_project: str = "abe-landings"
 
     @property
     def sqlalchemy_url(self) -> str:

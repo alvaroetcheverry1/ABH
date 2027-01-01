@@ -33,9 +33,13 @@ class LandingSpec:
     faq: list[tuple[str, str]] = field(default_factory=list)
     locale: str = "en"
     ai_disclosure: bool = True
+    show_cta: bool = True  # False: página informativa o de prueba, sin formulario ni botón
 
 
 def slugify(text: str) -> str:
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return s[:60] or "landing"
 
@@ -67,7 +71,9 @@ def render(spec: LandingSpec) -> str:
     benefits = "".join(f"<li>{e(b)}</li>" for b in spec.benefits)
     faq = "".join(f"<details><summary>{e(q)}</summary><p>{e(a)}</p></details>"
                   for q, a in spec.faq[:8])
-    if spec.checkout_url:
+    if not spec.show_cta:
+        cta = ""
+    elif spec.checkout_url:
         cta = (f'<a class="cta" href="{e(spec.checkout_url, quote=True)}" rel="noopener">'
                f"{e(spec.cta_label)} · {price}</a>")
     else:

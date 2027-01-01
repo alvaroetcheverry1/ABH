@@ -104,3 +104,12 @@ def test_form_is_disabled_until_an_https_endpoint_is_configured():
     assert "disabled" not in on and 'action="https://forms.example.com/s/abc"' in on
     with pytest.raises(ld.LandingError):
         ld.render(ld.LandingSpec(**SPEC, form_action="http://insecure.example.com"))
+
+
+def test_slugify_keeps_accented_words():
+    assert ld.slugify("Guía práctica para fijar tarifas") == "guia-practica-para-fijar-tarifas"
+
+
+def test_page_without_cta_has_no_form_or_button():
+    out = ld.render(ld.LandingSpec(**SPEC, show_cta=False))
+    assert "<form" not in out and 'class="cta"' not in out and "waitlist" not in out

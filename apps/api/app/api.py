@@ -338,3 +338,15 @@ def budget_set(body: ReinvestIn) -> dict[str, Any]:
     with connect() as c:
         set_policy(c, body.pct, body.max_cap_eur)
         return effective_cap(c)
+
+
+@router.post("/experiments/{exp_id}/publish")
+def experiment_publish(exp_id: str) -> dict[str, str]:
+    """Publicación iniciada por una persona: el clic es la aprobación."""
+    from .deploy import DeployError, publish_experiment
+
+    with connect() as c:
+        try:
+            return {"url": publish_experiment(c, exp_id, "user")}
+        except DeployError as exc:
+            raise HTTPException(400, str(exc)) from exc

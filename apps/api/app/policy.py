@@ -4,6 +4,7 @@ o se deniega. Se evalúa SIEMPRE antes de ejecutar la herramienta.
 Niveles: autonomous (se ejecuta), conditional y restricted (requieren aprobación humana).
 """
 
+import hashlib
 import json
 from dataclasses import dataclass
 from typing import Any
@@ -30,6 +31,24 @@ class Decision:
     reason: str
     rule_id: str | None = None
     approval_id: str | None = None
+
+
+def fingerprint(tool_id: str, action: str, params: dict[str, Any] | None) -> str:
+    canon = json.dumps({"t": tool_id, "a": action, "p": params or {}}, sort_keys=True,
+                       default=str, separators=(",", ":"))
+    return hashlib.sha256(canon.encode()).hexdigest()
+
+
+def _consume_approval(conn: psycopg.Connection, fp: str, task_id: str | None) -> str | None:
+    """Usa una aprobación humana previa y exacta (misma herramienta, acción y parámetros).
+    Cada aprobación sirve una sola vez, para que reanudar una tarea no la reabra en bucle."""
+    row = conn.execute(
+        "UPDATE approvals SET consumed_at=now() WHERE id = ("
+        " SELECT id FROM approvals WHERE fingerprint=%s AND status='approved'"
+        " AND consumed_at IS NULL AND (task_id IS NOT DISTINCT FROM %s::uuid)"
+        " ORDER BY decided_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id",
+        (fp, task_id)).fetchone()
+    return str(row["id"]) if row else None
 
 
 def _matches(match: dict[str, Any], ctx: dict[str, Any]) -> bool:
@@ -78,12 +97,17 @@ def guard(
 ) -> Decision:
     """Evalúa, audita y, si hace falta, abre una solicitud de aprobación."""
     d = evaluate(conn, agent_id=agent_id, tool_id=tool_id, action=action, effect=effect)
+    fp = fingerprint(tool_id, action, params)
     if d.decision == "needs_approval":
-        d.approval_id = request_approval(
-            conn, task_id=task_id, requested_by=agent_id, rationale=rationale or d.reason,
-            action={"tool": tool_id, "action": action, "effect": effect, "tier": d.tier,
-                    "params": params or {}},
-        )
+        used = _consume_approval(conn, fp, task_id)
+        if used:
+            d = Decision("allowed", d.tier, "aprobación humana previa", d.rule_id, used)
+        else:
+            d.approval_id = request_approval(
+                conn, task_id=task_id, requested_by=agent_id, rationale=rationale or d.reason,
+                action={"tool": tool_id, "action": action, "effect": effect, "tier": d.tier,
+                        "params": params or {}}, fingerprint=fp,
+            )
     write_audit(conn, actor=agent_id, tool=tool_id, action=action, decision=d.decision,
                 rule_id=d.rule_id, input_=params, output={"reason": d.reason, "tier": d.tier})
     emit(conn, f"policy.{d.decision}", agent_id, task_id=task_id, tool=tool_id, action=action,
@@ -93,14 +117,14 @@ def guard(
 
 def request_approval(
     conn: psycopg.Connection, *, task_id: str | None, requested_by: str,
-    action: dict[str, Any], rationale: str,
+    action: dict[str, Any], rationale: str, fingerprint: str | None = None,
 ) -> str:
     from .audit import redact
 
     row = conn.execute(
-        "INSERT INTO approvals (task_id, requested_by, action, rationale) "
-        "VALUES (%s,%s,%s,%s) RETURNING id",
-        (task_id, requested_by, json.dumps(redact(action), default=str), rationale),
+        "INSERT INTO approvals (task_id, requested_by, action, rationale, fingerprint) "
+        "VALUES (%s,%s,%s,%s,%s) RETURNING id",
+        (task_id, requested_by, json.dumps(redact(action), default=str), rationale, fingerprint),
     ).fetchone()
     if task_id:
         conn.execute(

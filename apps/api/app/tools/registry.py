@@ -187,6 +187,15 @@ def product_save(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, 
     return {"product_id": str(row["id"])}
 
 
+def landing_publish(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..deploy import DeployError, publish_experiment
+
+    try:
+        return {"url": publish_experiment(conn, str(args.get("experiment_id")), ctx["agent_id"])}
+    except DeployError as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def _as_text(x: Any) -> str:
     """Modelos pequeños devuelven {'description': ...} en vez de texto: se normaliza."""
     if isinstance(x, dict):
@@ -258,6 +267,9 @@ BUILTIN: dict[str, Tool] = {
         Tool("landing.build", "escritura_local",
              "Genera una landing de prueba y un experimento. args: {product_id, headline, "
              "subheadline, benefits[2-8], cta_label, faq[[pregunta,respuesta]]}", landing_build),
+        Tool("landing.publish", "escritura_externa",
+             "Publica la landing de un experimento en Cloudflare Pages (requiere aprobación "
+             "humana). args: {experiment_id}", landing_publish),
         Tool("tasks.create", "escritura_local",
              "Crea una subtarea. args: {type, input, agent_id}", tasks_create),
     ]

@@ -58,7 +58,7 @@ Las claves de Gemini, OpenRouter y OpenAI se pegaron en la conversación y se co
 
 ## Para validar con ventas reales (necesario antes de publicar ninguna landing)
 
-- [ ] **16. Cuenta de Cloudflare** (pasos: registro en https://dash.cloudflare.com/sign-up, plan Free, 2FA en My Profile → Authentication) (gratis) con el Gmail del proyecto. Dónde: https://dash.cloudflare.com/sign-up.
+- [x] **16. Cuenta de Cloudflare** (pasos: registro en https://dash.cloudflare.com/sign-up, plan Free, 2FA en My Profile → Authentication) (gratis) con el Gmail del proyecto. Dónde: https://dash.cloudflare.com/sign-up.
       Sirve para alojar las landings (Pages) y recoger emails con una función propia. Cuando la tengas,
       creo el despliegue y te pido un token con permisos mínimos (solo Pages de un proyecto).
 - [ ] **17. Enlace de pago real** (Lemon Squeezy o Paddle, ver tarea 13) para el primer producto de prueba.
@@ -67,7 +67,7 @@ Las claves de Gemini, OpenRouter y OpenAI se pegaron en la conversación y se co
 
 ## Cuando tengas Cloudflare y la cuenta de cobros (lo dejo preparado)
 
-- [ ] **18. Token de Cloudflare con permisos mínimos.** https://dash.cloudflare.com/profile/api-tokens →
+- [x] **18. Token de Cloudflare con permisos mínimos.** https://dash.cloudflare.com/profile/api-tokens →
       Create Token → Custom token → permiso **Account · Cloudflare Pages · Edit**, limitado a tu cuenta.
       Guárdalo con el comando silencioso en `CLOUDFLARE_API_TOKEN`. Tu Account ID está en la barra lateral
       derecha de la página principal del panel (`CLOUDFLARE_ACCOUNT_ID`, no es secreto).
