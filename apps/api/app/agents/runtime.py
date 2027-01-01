@@ -86,7 +86,8 @@ def run_task(
     for _ in range(max_steps):
         try:
             res = router.complete(conn, messages, manifest["tiers"], agent_id=agent_id,
-                                  task_id=task_id)
+                                  task_id=task_id,
+                                  sensitive=bool((task["input"] or {}).get("sensitive")))
         except (BudgetExceeded, NoModelAvailable) as exc:
             return RunResult("failed", error=f"{type(exc).__name__}: {exc}")
         messages.append({"role": "assistant", "content": res.text})

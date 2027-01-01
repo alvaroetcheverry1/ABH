@@ -30,6 +30,10 @@ class NoModelAvailable(Exception):
     pass
 
 
+class NoPrivateModel(NoModelAvailable):
+    """Hay datos sensibles y ningún modelo 'private' disponible: no se degrada a uno gratuito."""
+
+
 @dataclass
 class LLMResult:
     text: str
@@ -110,12 +114,17 @@ class ModelRouter:
         return None
 
     # --- llamada -----------------------------------------------------------
-    def candidates(self, tiers: Sequence[str]) -> list[dict[str, Any]]:
+    def candidates(self, tiers: Sequence[str], sensitive: bool = False) -> list[dict[str, Any]]:
+        """Modelos disponibles. Con datos sensibles solo los marcados private: true (locales o
+        de pago con API sin entrenamiento). Los niveles gratuitos pueden usar el contenido
+        para mejorar productos y nunca reciben datos de clientes, credenciales o personales."""
         out: list[dict[str, Any]] = []
         for tier in tiers:
             for m in self.config["tiers"].get(tier, []):
                 req = m.get("requires_env")
                 if req and not self.env.get(req):
+                    continue
+                if sensitive and not m.get("private", False):
                     continue
                 out.append(m)
         return out
@@ -129,9 +138,14 @@ class ModelRouter:
         agent_id: str | None = None,
         task_id: str | None = None,
         max_tokens: int = 1024,
+        sensitive: bool = False,
     ) -> LLMResult:
-        candidates = self.candidates(tiers)
+        candidates = self.candidates(tiers, sensitive)
         if not candidates:
+            if sensitive and self.candidates(tiers):
+                raise NoPrivateModel(
+                    "Tarea con datos sensibles: ningún modelo privado disponible en "
+                    f"{list(tiers)}. Añade un nivel 'local', 'cheap' o 'high' con clave.")
             raise NoModelAvailable(f"Sin modelos configurados para los niveles {list(tiers)}")
         blocked: str | None = None
         last_error: Exception | None = None

@@ -126,6 +126,12 @@ def intel_signals(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str,
     return out
 
 
+def learnings_read(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    from ..intel.collective import learnings_for
+
+    return learnings_for(conn, args.get("category"))
+
+
 def opportunity_create(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
     from ..intel.pipeline import add_opportunity
 
@@ -233,6 +239,9 @@ BUILTIN: dict[str, Tool] = {
              untrusted_output=True),
         Tool("intel.signals", "lectura",
              "Señales de tendencia de hoy. args: {limit}", intel_signals, untrusted_output=True),
+        Tool("learnings.read", "lectura",
+             "Aprendizajes de negocios anteriores (fallos y patrones). args: {category}",
+             learnings_read),
         Tool("opportunity.create", "escritura_local",
              "Registra una oportunidad. args: {title, summary, category, signal_ids, "
              "capital_required_eur (0 si no hay inversión), capital_note}",

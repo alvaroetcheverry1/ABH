@@ -1,5 +1,6 @@
 # Catálogo de modelos por nivel. Editable sin tocar código.
 # free: no cuenta contra el tope de gasto. requires_env: se omite si falta la variable.
+# private: true = no se usa para entrenar (local o API de pago); único permitido con datos sensibles.
 # Los identificadores siguen el formato de LiteLLM; verifica nombres vigentes al añadir claves.
 usd_to_eur: 0.92
 # Si LiteLLM no conoce el precio de un modelo de pago se estima con esto (USD por millón de
@@ -10,7 +11,7 @@ tiers:
   smart:
     - {model: "gemini/gemini-3.8-flash", free: true, requires_env: GEMINI_API_KEY}
   local:
-    - {model: "ollama/qwen2.5:3b", free: true}
+    - {model: "ollama/qwen2.5:3b", free: true, private: true}
   free:
     # Varios modelos Flash en cadena: si uno está saturado (503) se pasa al siguiente.
     # Los nombres rotan; "gemini-flash-latest" es el alias de Google para el Flash vigente.
@@ -22,7 +23,7 @@ tiers:
     - {model: "openrouter/z-ai/glm-5.3:free", free: true, requires_env: OPENROUTER_API_KEY}
     - {model: "groq/llama-3.3-70b-versatile", free: true, requires_env: GROQ_API_KEY}
   cheap:
-    - {model: "openai/gpt-5.4-mini", free: false, requires_env: OPENAI_API_KEY}
+    - {model: "openai/gpt-5.4-mini", free: false, private: true, requires_env: OPENAI_API_KEY}
   high:
-    - {model: "anthropic/claude-sonnet-4-5", free: false, requires_env: ANTHROPIC_API_KEY}
-    - {model: "openai/gpt-5.5", free: false, requires_env: OPENAI_API_KEY}
+    - {model: "anthropic/claude-sonnet-4-5", free: false, private: true, requires_env: ANTHROPIC_API_KEY}
+    - {model: "openai/gpt-5.5", free: false, private: true, requires_env: OPENAI_API_KEY}

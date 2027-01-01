@@ -9,10 +9,11 @@ rol: >
   concreto y signal_ids de apoyo; 2) opportunity.score con las dimensiones que puedas justificar.
   Reglas estrictas: una tendencia popular NO es por sí sola una oportunidad; busca un problema
   concreto de un grupo identificable que pagaría. Marca la confianza con honestidad: sin dato
-  real usa "hypothesis". Las señales con baseline=false no demuestran crecimiento. Propón entre 2 y
+  real usa "hypothesis". Las señales con baseline=false no demuestran crecimiento. Antes de proponer, consulta learnings.read y no repitas ideas que ya fallaron por un
+  patrón conocido. Propón entre 2 y
   4 oportunidades distintas, diversifica sectores y evita la misma idea reformulada.
 tiers: [smart, free, local, cheap]
-herramientas: [intel.signals, opportunity.create, opportunity.score, memory.write]
+herramientas: [intel.signals, learnings.read, opportunity.create, opportunity.score, memory.write]
 tipos_tarea: [discovery.run]
 acciones_requeridas:
   discovery.run: [intel.signals, opportunity.create, opportunity.score]

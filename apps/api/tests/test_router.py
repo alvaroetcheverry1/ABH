@@ -106,3 +106,32 @@ def test_unknown_price_still_counts_against_cap(conn):
     r = ModelRouter(cfg, completion, lambda _r: 0.0, 1000, env={})
     res = r.complete(conn, MSG, ["paid"])
     assert res.cost_eur == pytest.approx(10.0)  # 1M tokens de entrada a 10 USD
+
+
+SENS = {
+    "usd_to_eur": 1.0,
+    "tiers": {
+        "free": [{"model": "free/m", "free": True}],
+        "priv": [{"model": "priv/m", "free": False, "private": True}],
+    },
+}
+
+
+def test_sensitive_data_never_reaches_non_private_models(conn):
+    calls = []
+
+    def completion(model, **_):
+        calls.append(model)
+        return fake_resp()
+
+    r = ModelRouter(SENS, completion, lambda _r: 0.1, 1000, env={})
+    res = r.complete(conn, MSG, ["free", "priv"], sensitive=True)
+    assert res.model == "priv/m" and calls == ["priv/m"]
+
+
+def test_sensitive_fails_closed_instead_of_falling_back_to_free(conn):
+    from app.llm.router import NoPrivateModel
+
+    r = ModelRouter(SENS, lambda **_: fake_resp(), lambda _r: 0.1, 1000, env={})
+    with pytest.raises(NoPrivateModel):
+        r.complete(conn, MSG, ["free"], sensitive=True)

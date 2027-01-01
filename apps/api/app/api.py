@@ -300,3 +300,19 @@ def experiment_evaluate(exp_id: str) -> dict[str, Any]:
             return evaluate(c, exp_id)
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from exc
+
+
+@router.get("/costs/summary")
+def costs_summary() -> dict[str, Any]:
+    from .costs import summary
+
+    with connect() as c:
+        return summary(c)
+
+
+@router.get("/learnings")
+def learnings() -> list[dict[str, Any]]:
+    with connect() as c:
+        return c.execute("SELECT id, kind, category, statement, supporting_count, created_at "
+                         "FROM learnings ORDER BY (kind='pattern') DESC, created_at DESC "
+                         "LIMIT 100").fetchall()

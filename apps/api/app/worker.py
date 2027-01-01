@@ -65,6 +65,16 @@ def schedule_discovery() -> None:
                                  agent_id="opportunity.discovery", key=key)
 
 
+def maintenance_tick() -> None:
+    """Tareas periódicas baratas y deterministas: alertas de coste y aprendizajes."""
+    from .costs import check_alerts
+    from .intel.collective import extract_patterns
+
+    with connect() as c:
+        check_alerts(c)
+        extract_patterns(c)
+
+
 def main(poll_seconds: float = 2.0) -> None:
     logging.basicConfig(level=logging.INFO)
     manifests = load_manifests()
@@ -76,6 +86,7 @@ def main(poll_seconds: float = 2.0) -> None:
     while True:
         work = intel_tick()
         schedule_discovery()
+        maintenance_tick()
         work += tick(router, manifests)
         if work == 0:
             time.sleep(poll_seconds)
