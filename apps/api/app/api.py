@@ -575,3 +575,29 @@ def product_publish_gumroad(pid: str, user: User = Depends(current_user)) -> dic
             return publish_product(c, pid, "user")
         except GumroadError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+
+
+class ModelPolicyIn(BaseModel):
+    paid: str = Field(pattern="^(never|fallback)$")
+
+
+@router.get("/models/policy")
+def models_policy_get(user: User = Depends(current_user)) -> dict[str, str]:
+    from .llm.router import paid_policy
+
+    with connect_as(user.id, user.role) as c:
+        return {"paid": paid_policy(c)}
+
+
+@router.post("/models/policy")
+def models_policy_set(body: ModelPolicyIn, user: User = Depends(require_admin)) -> dict[str, str]:
+    from .audit import write_audit
+
+    with connect() as c:
+        c.execute("INSERT INTO system_flags (key, value) VALUES ('model_policy', %s) ON CONFLICT "
+                  "(key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()",
+                  (json.dumps({"paid": body.paid}),))
+        write_audit(c, actor="user", tool="models", action="set_policy", decision="allowed",
+                    input_={"paid": body.paid})
+    return {"paid": body.paid}

@@ -19,7 +19,7 @@ rol: >
   consumidores, profesionales y pequeños negocios (finanzas personales, hogar, mascotas, viajes,
   educación, trabajo, freelance). Si opportunity.create rechaza una idea por parecida, cambia de
   sector en vez de reformularla.
-tiers: [smart, cheap, free, local]
+tiers: [smart, free, cheap]
 herramientas: [intel.signals, intel.pain_items, opportunity.list, learnings.read, opportunity.create, opportunity.score, memory.write]
 tipos_tarea: [discovery.run]
 acciones_requeridas:

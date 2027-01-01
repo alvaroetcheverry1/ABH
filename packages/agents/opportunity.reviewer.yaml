@@ -10,7 +10,7 @@ rol: >
   demostrada, riesgo legal, dependencia de una plataforma. Termina con opportunity.review y un
   veredicto: pursue (merece validarse), watch (esperar más señales) o discard (descartar), con una
   justificación concreta de al menos dos frases. No seas complaciente.
-tiers: [cheap, high, smart]
+tiers: [smart_alt, smart, cheap]
 herramientas: [opportunity.get, opportunity.review]
 tipos_tarea: [review.run]
 acciones_requeridas:

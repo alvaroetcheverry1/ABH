@@ -379,3 +379,32 @@ def test_rejected_approval_cancels_without_running(conn, manifests, monkeypatch)
     policy.decide_approval(conn, str(ap), False)
     assert conn.execute("SELECT status FROM tasks WHERE id=%s", (tid,)).fetchone()["status"] == "cancelled"
     assert runs == []
+
+
+
+def test_rate_limited_task_is_deferred_and_resumes_with_progress(conn, manifests):
+    from app.llm.router import RateLimited
+
+    task_for(conn, "research.generic")
+    tid = conn.execute("SELECT id FROM tasks WHERE agent_id='research.generic' AND status='ready' "
+                       "ORDER BY created_at DESC LIMIT 1").fetchone()["id"]
+
+    class Limited(ScriptedRouter):
+        def complete(self, conn, messages, tiers, **kw):
+            if len(self.seen) >= 1:
+                raise RateLimited("límite", 600)
+            return super().complete(conn, messages, tiers, **kw)
+
+    r = Limited([j(action="tool", tool="memory.write", args={"content": "dato", "confidence": "estimate"})])
+    assert execute_next(conn, r, manifests["research.generic"]) == "deferred"
+    t = conn.execute("SELECT status, not_before > now() AS later, output, attempts FROM tasks WHERE id=%s",
+                     (tid,)).fetchone()
+    assert t["status"] == "ready" and t["later"] and "checkpoint" in t["output"]
+    assert execute_next(conn, ScriptedRouter([]), manifests["research.generic"]) is None  # espera
+    conn.execute("UPDATE tasks SET not_before = now() - interval '1 second' WHERE id=%s", (tid,))
+    r2 = ScriptedRouter([j(action="final", output={"summary": "ok", "sources": []})])
+    assert execute_next(conn, r2, manifests["research.generic"]) == "done"
+    ctx = [m["content"] for m in r2.seen[0]]
+    assert any("Resultado de memory.write" in c for c in ctx)  # conserva lo ya hecho
+    t = conn.execute("SELECT attempts FROM tasks WHERE id=%s", (tid,)).fetchone()
+    assert t["attempts"] == 1  # esperar no cuenta como intento fallido

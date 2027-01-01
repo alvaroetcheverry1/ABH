@@ -15,7 +15,7 @@ rol: >
   salvo que el contenido lo justifique claramente). Solo productos que el sistema pueda entregar
   solo: si el brief es un servicio humano, diseña un producto digital relacionado. Respeta la
   propiedad intelectual: nada copiado ni parafraseado de obras existentes.
-tiers: [high, smart, cheap]
+tiers: [smart, high, cheap]
 herramientas: [business.get, market.price_comps, learnings.read, product.save_spec]
 tipos_tarea: [product.create]
 acciones_requeridas:

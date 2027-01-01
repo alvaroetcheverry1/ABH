@@ -13,7 +13,7 @@ import psycopg
 
 from .. import orchestrator, policy
 from ..events import emit
-from ..llm.router import BudgetExceeded, ModelRouter, NoModelAvailable
+from ..llm.router import BudgetExceeded, ModelRouter, NoModelAvailable, RateLimited
 from ..tools.registry import BUILTIN, ToolError
 
 SYSTEM_RULES = """\
@@ -128,10 +128,11 @@ def run_task(
     if saved:  # reanudación tras una aprobación humana
         messages[:] = saved["messages"]
         used.update(saved.get("used", []))
-        pend = saved["pending"]
-        emit(conn, "task.resumed", agent_id, goal_id=goal_id, task_id=task_id, tool=pend["tool"])
-        stop = call_tool(pend["tool"], pend["args"])
-        # La acción aprobada ya se ha intentado: un reintento posterior no debe repetirla.
+        pend = saved.get("pending")
+        emit(conn, "task.resumed", agent_id, goal_id=goal_id, task_id=task_id,
+             tool=pend["tool"] if pend else None)
+        stop = call_tool(pend["tool"], pend["args"]) if pend else None
+        # Lo guardado ya se ha usado: un reintento posterior no debe repetirlo.
         conn.execute("UPDATE tasks SET output = output - 'checkpoint' WHERE id=%s", (task_id,))
         if stop is not None:
             return stop
@@ -150,6 +151,11 @@ def run_task(
             res = router.complete(conn, messages, manifest["tiers"], agent_id=agent_id,
                                   task_id=task_id, max_tokens=max_tokens,
                                   sensitive=bool((task["input"] or {}).get("sensitive")))
+        except RateLimited as exc:
+            # Sin modelos gratuitos disponibles ahora: se guarda el progreso y se reintenta luego.
+            return RunResult("deferred", error=str(exc), output={
+                "retry_after": exc.retry_after,
+                "checkpoint": {"messages": messages, "used": sorted(used), "pending": None}})
         except (BudgetExceeded, NoModelAvailable) as exc:
             return RunResult("failed", error=f"{type(exc).__name__}: {exc}")
         messages.append({"role": "assistant", "content": res.text})
@@ -219,6 +225,15 @@ def execute_next(
             orchestrator.complete_task(conn, tid, result.output or {})
         elif result.status == "failed":
             orchestrator.fail_task(conn, tid, result.error or "error")
+        elif result.status == "deferred":
+            out = result.output or {}
+            conn.execute(
+                "UPDATE tasks SET status='ready', lease_until=NULL, output=%s, "
+                "not_before = now() + make_interval(secs => %s) WHERE id=%s",
+                (json.dumps({"checkpoint": out.get("checkpoint")}, default=str),
+                 int(out.get("retry_after", 300)), tid))
+            emit(conn, "task.deferred", manifest["id"], task_id=tid,
+                 retry_after=out.get("retry_after"))
         elif result.status == "awaiting_approval":
             conn.execute("UPDATE tasks SET output=%s, lease_until=NULL WHERE id=%s",
                          (json.dumps(result.output, default=str), tid))

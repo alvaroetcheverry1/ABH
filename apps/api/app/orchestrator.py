@@ -99,6 +99,7 @@ def claim_task(
         """
         SELECT id FROM tasks
         WHERE status='ready' AND (agent_id=%s OR agent_id IS NULL)
+          AND (not_before IS NULL OR not_before <= now())
         ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
         """,
         (agent_id,),

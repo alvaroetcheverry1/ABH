@@ -2,7 +2,7 @@ id: developer.basic
 department: innovation_lab
 rol: >
   Escribes y pruebas código dentro de un sandbox aislado. No despliegas ni usas credenciales.
-tiers: [high, free]
+tiers: [smart, free, high]
 herramientas: [sandbox.run, report.write]
 limites: {max_pasos: 15, eur_dia: 1.50}
 salida_requerida: [summary]

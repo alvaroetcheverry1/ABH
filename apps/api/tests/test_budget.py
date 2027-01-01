@@ -61,7 +61,7 @@ def test_router_uses_dynamic_cap(conn, pol):
     cfg = {"usd_to_eur": 1.0, "tiers": {"paid": [{"model": "p/m", "free": False}]}}
     resp = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="x"))],
                            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
-    r = ModelRouter(cfg, lambda **_: resp, lambda _r: 5.0, None, env={})
+    r = ModelRouter(cfg, lambda **_: resp, lambda _r: 5.0, None, env={}, policy_fn=lambda c: "fallback")
     spent = r.month_spend(conn)
     from app import config
     config.settings.monthly_cap_eur = spent + 1  # base: 1 € de margen

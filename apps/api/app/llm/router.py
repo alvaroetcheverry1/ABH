@@ -30,6 +30,31 @@ class NoModelAvailable(Exception):
     pass
 
 
+class RateLimited(NoModelAvailable):
+    """Todos los modelos permitidos están en su límite de uso: reintentar más tarde."""
+
+    def __init__(self, msg: str, retry_after: int) -> None:
+        super().__init__(msg)
+        self.retry_after = retry_after
+
+
+PAID_POLICIES = ("never", "fallback")
+
+
+def paid_policy(conn: psycopg.Connection) -> str:
+    row = conn.execute("SELECT value FROM system_flags WHERE key='model_policy'").fetchone()
+    value = (row["value"] or {}).get("paid") if row else "never"
+    return value if value in PAID_POLICIES else "never"
+
+
+def _retry_seconds(exc: Exception, default: int) -> int:
+    """Lee el retraso que pide el proveedor (p. ej. "retryDelay": "42291s")."""
+    import re
+
+    m = re.search(r'retryDelay"?\s*:\s*"?(\d+)', str(exc)) or re.search(r"retry after (\d+)", str(exc), re.IGNORECASE)
+    return max(30, min(int(m.group(1)), 86_400)) if m else default
+
+
 class NoPrivateModel(NoModelAvailable):
     """Hay datos sensibles y ningún modelo 'private' disponible: no se degrada a uno gratuito."""
 
@@ -73,6 +98,7 @@ class ModelRouter:
         cost_fn: Callable[[Any], float] | None = None,
         monthly_cap_eur: float | None = None,
         env: dict[str, str] | None = None,
+        policy_fn: Any = None,
     ) -> None:
         self.config = config or load_config()
         self._completion = completion_fn or _litellm_completion
@@ -85,6 +111,8 @@ class ModelRouter:
         # esperar y reintentar en cada llamada.
         self._cooldown: dict[str, float] = {}
         self.cooldown_seconds = 300
+        # None = política guardada en la base de datos; en tests se fija con una función.
+        self.policy_fn = policy_fn or paid_policy
 
     # --- presupuesto -------------------------------------------------------
     def month_spend(self, conn: psycopg.Connection) -> float:
@@ -154,6 +182,8 @@ class ModelRouter:
         sensitive: bool = False,
     ) -> LLMResult:
         candidates = self.candidates(tiers, sensitive)
+        if self.policy_fn(conn) == "never":
+            candidates = [m for m in candidates if m.get("free", False)]
         if not candidates:
             if sensitive and self.candidates(tiers):
                 raise NoPrivateModel(
@@ -162,8 +192,11 @@ class ModelRouter:
             raise NoModelAvailable(f"Sin modelos configurados para los niveles {list(tiers)}")
         blocked: str | None = None
         last_error: Exception | None = None
+        cooling = []
         for m in candidates:
-            if self._cooldown.get(m["model"], 0) > time.monotonic():
+            until = self._cooldown.get(m["model"], 0)
+            if until > time.monotonic():
+                cooling.append(until - time.monotonic())
                 continue
             if not m.get("free", False):
                 reason = self._paid_blocked(conn, agent_id)
@@ -178,7 +211,9 @@ class ModelRouter:
             except Exception as exc:  # noqa: BLE001 proveedor caído o límite: probar el siguiente
                 last_error = exc
                 if "RateLimit" in type(exc).__name__ or "429" in str(exc)[:200]:
-                    self._cooldown[m["model"]] = time.monotonic() + self.cooldown_seconds
+                    wait = _retry_seconds(exc, self.cooldown_seconds)
+                    self._cooldown[m["model"]] = time.monotonic() + wait
+                    cooling.append(wait)
                 emit(conn, "llm.error", agent_id or "system", task_id=task_id,
                      model=m["model"], error=type(exc).__name__)
                 continue
@@ -194,6 +229,8 @@ class ModelRouter:
             return LLMResult(text, m["model"], cost, t_in, t_out, latency, truncated)
         if blocked:
             raise BudgetExceeded(blocked)
+        if cooling and len(cooling) >= len(candidates):
+            raise RateLimited("Modelos en su límite de uso gratuito", int(min(cooling)) + 5)
         raise NoModelAvailable(f"Todos los modelos fallaron: {last_error!r}")
 
     def _paid_cost(self, resp: Any, m: dict[str, Any], t_in: int, t_out: int) -> float:

@@ -15,6 +15,16 @@ type Summary = {
 
 export default function Costs() {
   const { data } = useApi<Costs>("costs", 5000);
+  const policy = useApi<{ paid: string }>("models/policy", 10000);
+  const setPolicy = async (paid: string) => {
+    try {
+      await post("models/policy", { paid });
+      setMsg(paid === "never" ? "Solo modelos gratuitos" : "Modelos de pago como respaldo");
+      policy.reload();
+    } catch (e) {
+      setMsg(`Error: ${String(e).slice(0, 80)}`);
+    }
+  };
   const s = useApi<Summary>("costs/summary", 5000);
   const b = s.data?.budget;
   const [pct, setPct] = useState<string>("");
@@ -43,6 +53,22 @@ export default function Costs() {
         <Kpi label="Ingresos netos 30 d" value={eur(b?.net_verified_revenue_30d_eur)} hint="solo verificados" />
         <Kpi label="Reinversión" value={`${((b?.pct ?? 0) * 100).toFixed(0)}%`} hint={`techo ${eur(b?.max_cap_eur)}${b?.capped_by_ceiling ? " · alcanzado" : ""}`} />
       </div>
+
+      <Card title="Modelos de IA">
+        <p className="mb-3 text-sm text-zinc-400">
+          Con <b>solo gratuitos</b> el sistema nunca paga: cuando se agota el cupo gratuito, las tareas esperan y
+          continúan más tarde con su progreso guardado. Con <b>respaldo de pago</b> usa modelos de pago solo si los
+          gratuitos no están disponibles, siempre dentro del tope mensual.
+        </p>
+        <div className="flex gap-2 font-mono text-xs">
+          {([["never", "Solo gratuitos"], ["fallback", "Respaldo de pago"]] as const).map(([v, label]) => (
+            <button key={v} onClick={() => setPolicy(v)}
+              className={`rounded border px-3 py-1.5 ${policy.data?.paid === v ? "border-emerald-600 bg-emerald-950 text-emerald-300" : "border-zinc-700 text-zinc-400 hover:bg-zinc-900"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </Card>
 
       <Card title="Política de reinversión">
         <p className="mb-3 text-sm text-zinc-400">

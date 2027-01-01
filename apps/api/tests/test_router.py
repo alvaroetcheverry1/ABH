@@ -30,11 +30,12 @@ def router(cap=1.0, fail=(), cost=0.4):
             raise RuntimeError("down")
         return fake_resp()
 
-    r = ModelRouter(CONFIG, completion, lambda _r: cost, cap, env={})
+    r = ModelRouter(CONFIG, completion, lambda _r: cost, cap, env={}, policy_fn=FALLBACK)
     return r, calls
 
 
 MSG = [{"role": "user", "content": "hi"}]
+FALLBACK = lambda _c: "fallback"
 
 
 def test_free_model_costs_nothing_and_is_logged(conn):
@@ -103,7 +104,7 @@ def test_unknown_price_still_counts_against_cap(conn):
             choices=[SimpleNamespace(message=SimpleNamespace(content="x"))],
             usage=SimpleNamespace(prompt_tokens=1_000_000, completion_tokens=0))
 
-    r = ModelRouter(cfg, completion, lambda _r: 0.0, 1000, env={})
+    r = ModelRouter(cfg, completion, lambda _r: 0.0, 1000, env={}, policy_fn=FALLBACK)
     res = r.complete(conn, MSG, ["paid"])
     assert res.cost_eur == pytest.approx(10.0)  # 1M tokens de entrada a 10 USD
 
@@ -124,7 +125,7 @@ def test_sensitive_data_never_reaches_non_private_models(conn):
         calls.append(model)
         return fake_resp()
 
-    r = ModelRouter(SENS, completion, lambda _r: 0.1, 1000, env={})
+    r = ModelRouter(SENS, completion, lambda _r: 0.1, 1000, env={}, policy_fn=FALLBACK)
     res = r.complete(conn, MSG, ["free", "priv"], sensitive=True)
     assert res.model == "priv/m" and calls == ["priv/m"]
 
@@ -132,7 +133,7 @@ def test_sensitive_data_never_reaches_non_private_models(conn):
 def test_sensitive_fails_closed_instead_of_falling_back_to_free(conn):
     from app.llm.router import NoPrivateModel
 
-    r = ModelRouter(SENS, lambda **_: fake_resp(), lambda _r: 0.1, 1000, env={})
+    r = ModelRouter(SENS, lambda **_: fake_resp(), lambda _r: 0.1, 1000, env={}, policy_fn=FALLBACK)
     with pytest.raises(NoPrivateModel):
         r.complete(conn, MSG, ["free"], sensitive=True)
 
@@ -149,7 +150,44 @@ def test_rate_limited_model_is_skipped_for_a_while(conn):
             raise RateLimitError("429")
         return fake_resp()
 
-    r = ModelRouter(CONFIG, completion, lambda _r: 0.1, 1000, env={})
+    r = ModelRouter(CONFIG, completion, lambda _r: 0.1, 1000, env={}, policy_fn=FALLBACK)
     r.complete(conn, MSG, ["free", "paid"])
     r.complete(conn, MSG, ["free", "paid"])
     assert calls == ["free/m", "paid/m", "paid/m"]  # la 2ª vez ya no reintenta el limitado
+
+
+def test_free_mode_never_calls_paid_models(conn):
+    calls = []
+
+    def completion(model, **_):
+        calls.append(model)
+        return fake_resp()
+
+    r = ModelRouter(CONFIG, completion, lambda _r: 1.0, 1000, env={}, policy_fn=lambda c: "never")
+    assert r.complete(conn, MSG, ["paid", "free"]).model == "free/m"
+    assert calls == ["free/m"]
+    with pytest.raises(NoModelAvailable):
+        r.complete(conn, MSG, ["paid"])
+
+
+def test_all_free_models_rate_limited_raises_with_provider_delay(conn):
+    from app.llm.router import RateLimited
+
+    class RateLimitError(Exception):
+        pass
+
+    def completion(model, **_):
+        raise RateLimitError('{"retryDelay": "1200s"}')
+
+    r = ModelRouter(CONFIG, completion, lambda _r: 0, 1000, env={}, policy_fn=lambda c: "never")
+    with pytest.raises(RateLimited) as e:
+        r.complete(conn, MSG, ["free"])
+    assert 1200 <= e.value.retry_after <= 1300
+    with pytest.raises(RateLimited):  # en enfriamiento: ni lo intenta
+        r.complete(conn, MSG, ["free"])
+
+
+def test_policy_defaults_to_never(conn):
+    from app.llm.router import paid_policy
+
+    assert paid_policy(conn) == "never"

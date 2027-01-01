@@ -62,7 +62,7 @@ def llm_judge(conn: psycopg.Connection, new: str, existing: list[dict[str, Any]]
     msg = [{"role": "system", "content": JUDGE_PROMPT},
            {"role": "user", "content": f"IDEA NUEVA: {new}\n\nEXISTENTES:\n{listing}"}]
     try:
-        res = ModelRouter().complete(conn, msg, ["cheap", "free"], agent_id="dedupe",
+        res = ModelRouter().complete(conn, msg, ["free", "smart", "cheap"], agent_id="dedupe",
                                      max_tokens=200)
         text = res.text
         obj = json.loads(text[text.find("{"): text.rfind("}") + 1])

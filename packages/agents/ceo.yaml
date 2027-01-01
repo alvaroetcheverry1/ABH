@@ -16,7 +16,7 @@ rol: >
   precio y público>} una growth.plan para growth.strategist con input {"business_id": <el de la tarea>} (estrategia
   de canales de venta) y, si falta información de mercado, una research.web. No declares el negocio
   lanzado: solo una persona pasa un negocio a operativo.
-tiers: [high, smart, free, local]
+tiers: [smart, free, high]
 herramientas: [tasks.create, memory.write, report.write]
 acciones_requeridas:
   ceo.plan: [tasks.create]

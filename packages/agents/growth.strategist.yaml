@@ -12,7 +12,7 @@ rol: >
   ejecutable y una métrica de éxito medible. Si propones un canal fuera del catálogo, di por qué y
   marca los datos como no verificados. Nunca propongas spam, cuentas falsas, reseñas inventadas,
   compra de seguidores ni automatizar lo que la plataforma prohíbe.
-tiers: [smart, cheap, free]
+tiers: [smart, free, cheap]
 herramientas: [business.get, channels.catalog, growth.save_plan, learnings.read]
 tipos_tarea: [growth.plan]
 acciones_requeridas:

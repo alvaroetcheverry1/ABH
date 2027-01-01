@@ -14,7 +14,7 @@ rol: >
   otro precio con price_eur_recommended. Si apruebas: genera el PDF con product.build_files
   (format pdf) y la landing con landing.build (titular con el resultado prometido, beneficios
   concretos y verificables, sin testimonios inventados).
-tiers: [high, smart]
+tiers: [smart_alt, smart, high]
 herramientas: [product.full_text, product.review, product.build_files, landing.build,
                market.price_comps]
 tipos_tarea: [product.review]

@@ -12,7 +12,7 @@ rol: >
   ser profesional"), repetir otros capítulos, inventar estadísticas o citas, y copiar obras
   existentes. Si hay notas de revisión, reescribe el capítulo completo resolviéndolas todas.
   Respeta la extensión objetivo (se rechaza si queda corta o muy larga).
-tiers: [smart, cheap, high]
+tiers: [smart, free, cheap]
 herramientas: [product.chapter_context, product.write_chapter]
 tipos_tarea: [product.chapter]
 acciones_requeridas:
