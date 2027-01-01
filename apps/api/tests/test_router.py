@@ -90,3 +90,19 @@ def test_paid_cost_goes_to_ledger(conn):
         "SELECT amount_eur FROM ledger_entries WHERE kind='cost_llm' ORDER BY id DESC LIMIT 1"
     ).fetchone()
     assert float(row["amount_eur"]) == pytest.approx(-0.4)
+
+
+def test_unknown_price_still_counts_against_cap(conn):
+    """Si LiteLLM devuelve coste 0 para un modelo de pago, el tope no puede quedar sin efecto."""
+    cfg = {**CONFIG, "fallback_price_usd_per_mtok": [10.0, 40.0]}
+    calls = []
+
+    def completion(model, **_):
+        calls.append(model)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="x"))],
+            usage=SimpleNamespace(prompt_tokens=1_000_000, completion_tokens=0))
+
+    r = ModelRouter(cfg, completion, lambda _r: 0.0, 1000, env={})
+    res = r.complete(conn, MSG, ["paid"])
+    assert res.cost_eur == pytest.approx(10.0)  # 1M tokens de entrada a 10 USD

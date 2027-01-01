@@ -2,6 +2,9 @@
 # free: no cuenta contra el tope de gasto. requires_env: se omite si falta la variable.
 # Los identificadores siguen el formato de LiteLLM; verifica nombres vigentes al añadir claves.
 usd_to_eur: 0.92
+# Si LiteLLM no conoce el precio de un modelo de pago se estima con esto (USD por millón de
+# tokens [entrada, salida]) para que el tope de gasto siga funcionando. Es deliberadamente alto.
+fallback_price_usd_per_mtok: [10.0, 40.0]
 tiers:
   # smart: mejor criterio, más lento (~40 s por llamada). free: rápido, para bucles con muchas llamadas.
   smart:
@@ -12,13 +15,14 @@ tiers:
     # Varios modelos Flash en cadena: si uno está saturado (503) se pasa al siguiente.
     # Los nombres rotan; "gemini-flash-latest" es el alias de Google para el Flash vigente.
     - {model: "gemini/gemini-3.1-flash-lite", free: true, requires_env: GEMINI_API_KEY}
-    - {model: "gemini/gemini-2.5-flash", free: true, requires_env: GEMINI_API_KEY}
     - {model: "gemini/gemini-flash-latest", free: true, requires_env: GEMINI_API_KEY}
     # Rutas :free de OpenRouter: 20 peticiones/min y 50/día. La lista rota; verifica el id.
-    - {model: "openrouter/openrouter/free", free: true, requires_env: OPENROUTER_API_KEY}
+    # Modelos :free de OpenRouter (la lista rota). Pueden registrar prompts: solo datos no sensibles.
+    - {model: "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free", free: true, requires_env: OPENROUTER_API_KEY}
+    - {model: "openrouter/z-ai/glm-5.3:free", free: true, requires_env: OPENROUTER_API_KEY}
     - {model: "groq/llama-3.3-70b-versatile", free: true, requires_env: GROQ_API_KEY}
   cheap:
-    - {model: "gemini/gemini-flash-latest", free: false, requires_env: GEMINI_PAID_KEY}
+    - {model: "openai/gpt-5.4-mini", free: false, requires_env: OPENAI_API_KEY}
   high:
     - {model: "anthropic/claude-sonnet-4-5", free: false, requires_env: ANTHROPIC_API_KEY}
-    - {model: "openai/gpt-4.1", free: false, requires_env: OPENAI_API_KEY}
+    - {model: "openai/gpt-5.5", free: false, requires_env: OPENAI_API_KEY}

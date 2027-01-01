@@ -6,17 +6,28 @@ escríbelas tú en el archivo indicado.
 ## Ahora (desbloquea el trabajo con modelos buenos)
 
 - [ ] **1. Gestor de contraseñas con 2FA.** Dónde: https://bitwarden.com (gratis). Guarda ahí todo lo demás.
-- [ ] **2. Clave de Google Gemini (API gratuita).** Dónde: https://aistudio.google.com/apikey con alvarostrategy@gmail.com.
+- [x] **2. Clave de Google Gemini (API gratuita).** Dónde: https://aistudio.google.com/apikey con alvarostrategy@gmail.com.
       Qué hacer: pegar en `/Users/alvaromola/Autonomous Business Hub /.env` la línea `GEMINI_API_KEY=tu_clave`.
-- [ ] **3. (Opcional) Clave de OpenRouter** para rutas `:free`. Dónde: https://openrouter.ai/keys.
+- [x] **3. (Opcional) Clave de OpenRouter** para rutas `:free`. Dónde: https://openrouter.ai/keys.
       En `.env`: `OPENROUTER_API_KEY=...`. No cargues saldo de pago todavía.
 - [ ] **4. (Opcional) Clave de Groq.** Dónde: https://console.groq.com/keys. En `.env`: `GROQ_API_KEY=...`.
 - [ ] **5. Mirar el dashboard** (yo ya lo revisé con un navegador automático y corregí detalles). Dónde: Terminal, `cd "/Users/alvaromola/Autonomous Business Hub " && scripts/dev.sh start`
       y abrir http://127.0.0.1:3000. Dime qué cambiarías (diseño, textos, pantallas).
 
+## Urgente: rotar claves que se pegaron en el chat
+
+Las claves de Gemini, OpenRouter y OpenAI se pegaron en la conversación y se consideran expuestas.
+- [ ] **R1. OpenAI** (es de pago, la más importante): https://platform.openai.com/api-keys → borra la clave
+      actual y crea otra. Después pon un **límite de gasto** en
+      https://platform.openai.com/settings/organization/limits (por ejemplo 10 €/mes).
+- [ ] **R2. Gemini**: https://aistudio.google.com/apikey → crea una nueva y borra la anterior.
+- [ ] **R3. OpenRouter**: https://openrouter.ai/keys → crea una nueva y borra la anterior.
+- Guarda las nuevas con el comando silencioso de la Terminal (no por el chat):
+  `read -s "k?Clave: " && echo && sed -i '' "s|^NOMBRE_DE_LA_VARIABLE=.*|NOMBRE_DE_LA_VARIABLE=$k|" .env && unset k`
+
 ## Pronto (Fase 2, inteligencia de mercado)
 
-- [ ] **6. Cuenta de GitHub** con el mismo Gmail, y un repositorio **privado** para el proyecto.
+- [x] **6. Cuenta de GitHub** con el mismo Gmail, y un repositorio **privado** para el proyecto.
       Dónde: https://github.com/new. Luego me das la URL y te indico cómo subir el código.
 - [ ] **7. Reddit: app de API** (script app, solo lectura). Dónde: https://www.reddit.com/prefs/apps.
       En `.env`: `REDDIT_CLIENT_ID=` y `REDDIT_CLIENT_SECRET=`. Lee antes los términos de uso de la API.

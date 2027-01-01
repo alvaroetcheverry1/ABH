@@ -155,13 +155,23 @@ class ModelRouter:
             usage = getattr(resp, "usage", None)
             t_in = int(getattr(usage, "prompt_tokens", 0) or 0)
             t_out = int(getattr(usage, "completion_tokens", 0) or 0)
-            cost = 0.0 if m.get("free", False) else self._cost(resp) * self.config["usd_to_eur"]
+            cost = 0.0 if m.get("free", False) else self._paid_cost(resp, m, t_in, t_out)
             text = resp.choices[0].message.content or ""
             self._record(conn, m["model"], agent_id, task_id, t_in, t_out, cost, latency)
             return LLMResult(text, m["model"], cost, t_in, t_out, latency)
         if blocked:
             raise BudgetExceeded(blocked)
         raise NoModelAvailable(f"Todos los modelos fallaron: {last_error!r}")
+
+    def _paid_cost(self, resp: Any, m: dict[str, Any], t_in: int, t_out: int) -> float:
+        """Coste en EUR. Si LiteLLM no conoce el precio (modelos nuevos) devuelve 0, lo que
+        dejaría sin efecto el tope de gasto: en ese caso se estima con precios conservadores."""
+        usd = float(self._cost(resp) or 0)
+        if usd <= 0 and (t_in or t_out):
+            p_in, p_out = m.get("price_usd_per_mtok") or self.config.get(
+                "fallback_price_usd_per_mtok", [10.0, 40.0])
+            usd = (t_in * p_in + t_out * p_out) / 1_000_000
+        return usd * self.config["usd_to_eur"]
 
     def _record(
         self,
