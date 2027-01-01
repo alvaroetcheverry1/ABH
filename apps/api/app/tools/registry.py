@@ -164,13 +164,20 @@ def opportunity_create(conn: psycopg.Connection, args: dict[str, Any], ctx: dict
     title = str(args.get("title", "")).strip()
     if len(title) < 8:
         raise ToolError("title demasiado corto")
+    from ..intel.dedupe import semantic_duplicate, store_embedding
+
+    summary = str(args.get("summary", ""))
     dup = similar_existing(conn, title)
+    vec = None
+    if not dup:
+        dup, vec = semantic_duplicate(conn, title, summary)
     if dup:
-        raise ToolError(f"Demasiado parecida a una oportunidad existente: '{dup}'. Propón una idea "
-                        "de otro sector o problema distinto.")
+        raise ToolError(f"Es la misma idea que una oportunidad existente: '{dup}'. No la reformules: "
+                        "propón un problema distinto en otro sector.")
     ids = [int(i) for i in args.get("signal_ids", []) if str(i).isdigit()]
-    oid, created = add_opportunity(conn, title[:200], str(args.get("summary", ""))[:2000],
-                                   args.get("category"), ids)
+    oid, created = add_opportunity(conn, title[:200], summary[:2000], args.get("category"), ids)
+    if created:
+        store_embedding(conn, oid, vec)
     try:
         capital = max(0.0, float(args.get("capital_required_eur", 0) or 0))
     except (TypeError, ValueError) as exc:
