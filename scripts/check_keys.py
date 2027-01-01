@@ -28,7 +28,21 @@ def get(url: str, headers: dict[str, str] | None = None) -> int:
         return 0
 
 
+def cloudflare(token: str) -> int:
+    # Los tokens de cuenta y de usuario se verifican en endpoints distintos.
+    code = get("https://api.cloudflare.com/client/v4/user/tokens/verify",
+               {"Authorization": f"Bearer {token}"})
+    if code == 200:
+        return 200
+    acc = load().get("CLOUDFLARE_ACCOUNT_ID", "")
+    if acc:
+        return get(f"https://api.cloudflare.com/client/v4/accounts/{acc}/tokens/verify",
+                   {"Authorization": f"Bearer {token}"})
+    return code
+
+
 CHECKS = {
+    "CLOUDFLARE_API_TOKEN": cloudflare,
     "GEMINI_API_KEY": lambda k: get(f"https://generativelanguage.googleapis.com/v1beta/models?key={k}"),
     "OPENROUTER_API_KEY": lambda k: get("https://openrouter.ai/api/v1/auth/key", {"Authorization": f"Bearer {k}"}),
     "GROQ_API_KEY": lambda k: get("https://api.groq.com/openai/v1/models", {"Authorization": f"Bearer {k}"}),
@@ -47,5 +61,5 @@ if __name__ == "__main__":
             continue
         code = fn(v)
         print(f"{name:20} {'OK' if code == 200 else f'ERROR (HTTP {code})'}")
-    for name in ("REDDIT_CLIENT_ID", "PRODUCTHUNT_TOKEN"):
+    for name in ("CLOUDFLARE_ACCOUNT_ID", "REDDIT_CLIENT_ID", "PRODUCTHUNT_TOKEN", "LEMONSQUEEZY_WEBHOOK_SECRET"):
         print(f"{name:20} {'definida (sin comprobar)' if env.get(name) else 'vacía'}")
