@@ -191,6 +191,9 @@ def test_discovery_agent_creates_and_scores_opportunity(conn, manifests):
     r = ScriptedRouter([
         j(action="final", output={"summary": "nada"}),  # sin actuar: debe rechazarse
         j(action="tool", tool="intel.signals", args={"limit": 5}),
+        j(action="tool", tool="intel.pain_items", args={"limit": 5}),
+        j(action="tool", tool="opportunity.list", args={}),
+        j(action="tool", tool="learnings.read", args={}),
         j(action="tool", tool="opportunity.create",
           args={"title": "Zz unit-test opportunity alpha", "category": "templates"}),
         j(action="final", output={"summary": "sin puntuar"}),  # debe exigir puntuar
@@ -239,3 +242,12 @@ def test_pain_items_tool_only_reads_pain_sources(conn):
     out = BUILTIN["intel.pain_items"].fn(conn, {"limit": 40}, {})
     titles = [r["title"] for r in out]
     assert "Queja real zzunico" in titles and "Noticia normal zzunico" not in titles
+
+
+def test_opportunity_list_tool_returns_existing_titles(conn):
+    from app.intel.pipeline import add_opportunity
+    from app.tools.registry import BUILTIN
+
+    add_opportunity(conn, "Idea existente zzlista")
+    titles = [r["title"] for r in BUILTIN["opportunity.list"].fn(conn, {}, {})]
+    assert "Idea existente zzlista" in titles

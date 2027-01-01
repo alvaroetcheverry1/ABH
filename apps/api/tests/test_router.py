@@ -135,3 +135,21 @@ def test_sensitive_fails_closed_instead_of_falling_back_to_free(conn):
     r = ModelRouter(SENS, lambda **_: fake_resp(), lambda _r: 0.1, 1000, env={})
     with pytest.raises(NoPrivateModel):
         r.complete(conn, MSG, ["free"], sensitive=True)
+
+
+def test_rate_limited_model_is_skipped_for_a_while(conn):
+    class RateLimitError(Exception):
+        pass
+
+    calls = []
+
+    def completion(model, **_):
+        calls.append(model)
+        if model == "free/m":
+            raise RateLimitError("429")
+        return fake_resp()
+
+    r = ModelRouter(CONFIG, completion, lambda _r: 0.1, 1000, env={})
+    r.complete(conn, MSG, ["free", "paid"])
+    r.complete(conn, MSG, ["free", "paid"])
+    assert calls == ["free/m", "paid/m", "paid/m"]  # la 2ª vez ya no reintenta el limitado

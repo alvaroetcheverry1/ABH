@@ -80,6 +80,10 @@ class ModelRouter:
         self._fixed_cap = monthly_cap_eur
         self.monthly_cap_eur = settings.monthly_cap_eur if monthly_cap_eur is None else monthly_cap_eur
         self.env = dict(os.environ) if env is None else env
+        # Modelos que devolvieron 429 (límite de peticiones): se saltan un rato en vez de
+        # esperar y reintentar en cada llamada.
+        self._cooldown: dict[str, float] = {}
+        self.cooldown_seconds = 300
 
     # --- presupuesto -------------------------------------------------------
     def month_spend(self, conn: psycopg.Connection) -> float:
@@ -158,6 +162,8 @@ class ModelRouter:
         blocked: str | None = None
         last_error: Exception | None = None
         for m in candidates:
+            if self._cooldown.get(m["model"], 0) > time.monotonic():
+                continue
             if not m.get("free", False):
                 reason = self._paid_blocked(conn, agent_id)
                 if reason:
@@ -170,6 +176,8 @@ class ModelRouter:
                 )
             except Exception as exc:  # noqa: BLE001 proveedor caído o límite: probar el siguiente
                 last_error = exc
+                if "RateLimit" in type(exc).__name__ or "429" in str(exc)[:200]:
+                    self._cooldown[m["model"]] = time.monotonic() + self.cooldown_seconds
                 emit(conn, "llm.error", agent_id or "system", task_id=task_id,
                      model=m["model"], error=type(exc).__name__)
                 continue

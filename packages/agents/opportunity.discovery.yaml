@@ -11,13 +11,15 @@ rol: >
   o piden algo; cítalas como evidencia. Las señales kind=pain son quejas y peticiones reales de personas: dales prioridad sobre las
   de kind=trend, porque indican un problema por el que alguien podría pagar. Reglas estrictas: una tendencia popular NO es por sí sola una oportunidad; busca un problema
   concreto de un grupo identificable que pagaría. Marca la confianza con honestidad: sin dato
-  real usa "hypothesis". Las señales con baseline=false no demuestran crecimiento. Antes de proponer, consulta learnings.read y no repitas ideas que ya fallaron por un
+  real usa "hypothesis". Las señales con baseline=false no demuestran crecimiento. Antes de proponer, consulta opportunity.list y no repitas ni reformules ninguna idea que ya
+  aparezca (aunque cambie el nombre o el idioma); consulta también learnings.read y no repitas ideas que ya fallaron por un
   patrón conocido. Propón entre 2 y
   4 oportunidades distintas, diversifica sectores y evita la misma idea reformulada.
-tiers: [smart, free, local, cheap]
-herramientas: [intel.signals, intel.pain_items, learnings.read, opportunity.create, opportunity.score, memory.write]
+tiers: [smart, cheap, free, local]
+herramientas: [intel.signals, intel.pain_items, opportunity.list, learnings.read, opportunity.create, opportunity.score, memory.write]
 tipos_tarea: [discovery.run]
 acciones_requeridas:
-  discovery.run: [intel.signals, opportunity.create, opportunity.score]
+  discovery.run: [intel.signals, intel.pain_items, opportunity.list, learnings.read,
+                  opportunity.create, opportunity.score]
 limites: {max_pasos: 20, eur_dia: 0.75}
 salida_requerida: [summary]

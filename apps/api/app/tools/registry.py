@@ -138,6 +138,13 @@ def intel_pain_items(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[s
     return rows
 
 
+def opportunity_list(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
+    """Oportunidades ya registradas (también descartadas), para no repetirlas con otro nombre."""
+    return conn.execute(
+        "SELECT title, category, status, review_verdict, discard_reason FROM opportunities "
+        "ORDER BY created_at DESC LIMIT 60").fetchall()
+
+
 def learnings_read(conn: psycopg.Connection, args: dict[str, Any], ctx: dict[str, Any]) -> Any:
     from ..intel.collective import learnings_for
 
@@ -303,6 +310,10 @@ BUILTIN: dict[str, Tool] = {
              "Publicaciones reales de personas con problemas o peticiones (Ask HN, Stack Exchange), "
              "ordenadas por interacción. Úsalas como evidencia de dolor real. args: {limit}",
              intel_pain_items, untrusted_output=True),
+        Tool("opportunity.list", "lectura",
+             "Lista las oportunidades ya registradas (incluidas las descartadas). Consúltala antes "
+             "de proponer: no repitas una idea existente con otro nombre. args: {}",
+             opportunity_list),
         Tool("learnings.read", "lectura",
              "Aprendizajes de negocios anteriores (fallos y patrones). args: {category}",
              learnings_read),
